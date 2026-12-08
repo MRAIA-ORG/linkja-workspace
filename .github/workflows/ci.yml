@@ -1,4 +1,4 @@
-# Runs the AGENTS.md sync check, the clone-all.sh test and the golden tests, so a reviewer reads the result here.
+# Runs the AGENTS.md sync check, the clone-all.sh test, the tracker test and the golden tests, so a reviewer reads the result here.
 name: ci
 
 on:
@@ -26,6 +26,8 @@ jobs:
           cmp -s CLAUDE.md AGENTS.md || { echo "AGENTS.md differs from CLAUDE.md: run cp CLAUDE.md AGENTS.md"; exit 1; }
       - name: Clone test
         run: scripts/test-clone-all.sh
+      - name: Tracker test (no P3 work under a tracker)
+        run: python3 scripts/test_tracker_p3.py
 
   # Hashing to decrypted output, against the expected files in tests/golden-hashing/.
   # linkja-matching decrypts the hash file. The repos are checked out side by

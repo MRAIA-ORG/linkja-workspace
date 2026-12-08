@@ -112,6 +112,21 @@ mvn install -DskipTests
 
 Use `-DskipTests` in linkja-core, because its tests do not find the native linkja-crypto library by default (see Known gaps).
 
+## Tickets
+
+All tickets live in this repo. This includes tickets for code in the other repos.
+
+Two issues are pinned:
+
+- The tracker, [linkja-workspace#129](https://github.com/MRAIA-ORG/linkja-workspace/issues/129), shows how far all the work is. Its sub-issues are layers, one per part of the goal, e.g. `Layer: Hash file module`. Each layer's sub-issues are its tickets. Each layer shows a progress bar, which GitHub counts from its closed tickets.
+- The lane in progress. A `lane` issue tells a session what to do next. Its body links to the tracker.
+
+A tracker never holds P3 work (owner rule, 2026-12-08). No P3 issue is a sub-issue of the tracker or of anything under it, at any depth, and none is a row in a tracker or layer body. A P3 issue stays open with its `P3` label.
+
+Give each new ticket that is not P3 exactly one `slice:` label, e.g. `gh issue create --label slice:hash-file --title "<title>" --body-file <file>`. `.github/tracker-layers.yml` maps each label to its layer. When an issue is opened, labeled, unlabeled, closed or reopened, `.github/workflows/tracker.yml` runs `scripts/tracker_sync.py --sync --apply`. It moves each ticket under the layer of its label, and closes a layer when all its tickets are closed. The layer reopens when work in it reopens. A layer with no ticket that is not P3 stays open, and a closed one with no such ticket reopens. The job also unlinks P3 issues. It cuts a body row only when the row is a one-line entry for P3 work: a P3 reference, with at most the issue title and a status word. Any other list item, table row, or line that starts with a reference and names a P3 issue is left for a hand edit, and the job fails until someone makes it. It does not otherwise write the tracker body (`body: none`). No job starts on a body edit or a hand-made sub-issue link. To run it by hand: `python3 scripts/tracker_sync.py --sync --dry-run`, then with `--apply` in place of `--dry-run`.
+
+The `scripts/tracker_*.py` files are copies from the yw-workflow `goal-tracker` skill. `python3 scripts/test_tracker_p3.py` checks the P3 rule, and the CI job `linux` runs it. The test of the sync logic stays in the skill.
+
 ## Branches
 
 Code repos have two long-lived branches:
