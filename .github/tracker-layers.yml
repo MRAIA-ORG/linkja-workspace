@@ -1,10 +1,12 @@
 # The label-to-layer map of the goal tracker, MRAIA-ORG/linkja-workspace#129.
-# tools/tracker_sync.py reads it. Copied from the yw-workflow goal-tracker
+# scripts/tracker_sync.py reads it. Copied from the yw-workflow goal-tracker
 # skill on 2026-11-18, with the 7 layers the owner approved that day.
 # The script reads only the forms below: tracker: <number>, layers:, and each
 # layer as "slice:<part>": "<title>" in double quotes, indented two spaces.
-# Layers are in time order.
+# An optional body: none line stops body writes. Layers are in time order.
 tracker: 129
+# The #129 body is kept by hand, so --sync never rewrites it. P3 rows are still cut.
+body: none
 layers:
   "slice:safety-net": "Layer: Safety net (golden tests, CI)"
   "slice:run-config": "Layer: Run config (roadmap step 1)"
