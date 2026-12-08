@@ -6,13 +6,16 @@ its P3 label and no tracker parent. Nothing here closes or relabels it.
 
 scan() reads one tracker tree and returns what breaks the rule. enforce() prints
 that list. With apply=True it also unlinks each sub-issue, cuts each body row,
-reads the tree back, and raises RuntimeError if a P3 is still there.
+reads the tree back, and raises RuntimeError if a P3 is still there. It returns
+the number of rows left for a hand edit.
 
 A row is a table line, a list item, or a line that starts with an issue
-reference. It is cut only when every issue it names is P3. A row that also
-names other work is printed for a hand edit and left alone. A reference to
-another repo that GitHub answers 404 counts as other work. Fenced code is not
-read.
+reference. --apply cuts it only when it is an entry and nothing else: a table
+row or a one-line list item, every reference in it is a P3 issue, and the rest
+of the text is at most that issue's title and a status word. Any other row that
+names a P3 issue (prose, a paragraph, an item with more lines, other work, a
+pull request, a 404) is left alone and printed for a hand edit. While one is
+left, the run is not clean and exits 1. Fenced code is not read.
 
 Bodies read: the tracker, each issue under it that has sub-issues, at any
 depth, and each one titled as a layer or labeled tracker. A P3 issue, and what
@@ -32,9 +35,13 @@ NODE = ("{number, id, state, title, body, labels: [.labels[].name], "
         "repository_url, pull_request: (.pull_request != null), "
         "subs: (.sub_issues_summary.total // 0)}")
 REF = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)\b"
-                 r"|(?<![\w&/#])([\w.-]+/[\w.-]+)?#(\d+)\b")
+                 r"|(?<![\w&/#.-])((?:[\w.-]+/)?[\w.-]*\w)?#(\d+)\b")  # also repo#N
 ROW = re.compile(r"\s*(?:\||[-*+]\s|\d+[.)]\s)")
-FENCE = re.compile(r"\s*(?:```|~~~)")
+FENCE = re.compile(r"\s*(?:(`{3,})[^`]*|(~{3,}).*)$")  # an opening fence
+ITEM = re.compile(r"(\s*)(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?")  # list marker, checkbox
+HEADING = re.compile(r"\s*#{1,6}\s")
+DELIMITER = re.compile(r"\s*\|?[\s:|-]*-[\s:|-]*$")  # under a table header
+STATUS = ("open", "closed", "done", "todo", "p3")
 
 
 def is_p3(item):
@@ -48,25 +55,66 @@ def refuse(item):
                          "tracker parent, or ask the owner for another priority.")
 
 
+def full_name(name, repo):
+    """The owner/repo of a reference. A bare repo name has the owner of repo."""
+    if not name:
+        return repo
+    return name if "/" in name else f"{repo.split('/')[0]}/{name}"
+
+
 def refs(line, repo):
     """The (repo, number) of each issue the line names, in order, each once."""
-    found = [(m[1], int(m[2])) if m[1] else (m[3] or repo, int(m[4])) for m in REF.finditer(line)]
+    found = [(m[1], int(m[2])) if m[1] else (full_name(m[3], repo), int(m[4]))
+             for m in REF.finditer(line)]
     return list(dict.fromkeys(found))
 
 
+def one_line_entry(lines, index):
+    """True for a table row or a list item that no other line belongs to."""
+    line = lines[index]
+    following = lines[index + 1] if index + 1 < len(lines) else ""
+    if line.lstrip().startswith("|"):
+        return not DELIMITER.match(following)  # cutting a header breaks the table
+    item = ITEM.match(line)
+    if not item:
+        return False
+    indent = len(item[1])
+    later = next((x for x in lines[index + 1:] if x.strip()), "")
+    if len(later) - len(later.lstrip()) > indent:
+        return False  # a continuation or a child item
+    return (not following.strip() or bool(ITEM.match(following) or HEADING.match(following))
+            or following.lstrip().startswith("|"))
+
+
+def only_names(line, titles):
+    """True when the line holds references, these titles and status words, no more."""
+    item = ITEM.match(line)
+    text = line[item.end():] if item else line
+    for title in titles:
+        text = re.sub(rf"(?<!\w){re.escape(title)}(?!\w)", " ", text, flags=re.IGNORECASE)
+    text = re.sub(rf"\b(?:{'|'.join(STATUS)})\b", " ", REF.sub(" ", text), flags=re.IGNORECASE)
+    return not re.search(r"\w", text)
+
+
 def rows_of(body, repo):
-    """(line, refs) for each row of a body that names an issue."""
-    fenced = False
-    for line in (body or "").split("\n"):
-        if FENCE.match(line):
-            fenced = not fenced
-            continue
+    """(index, line, refs, one_line_entry) for each row of a body that names an issue."""
+    lines = [x.rstrip("\r") for x in (body or "").split("\n")]
+    fence = ""  # the characters that opened the code block we are in
+    for index, line in enumerate(lines):
         text = line.strip()
-        if fenced or not (ROW.match(line) or REF.match(text) or text.startswith("[#")):
+        if fence:  # closes on the same character, at least as long, and nothing else
+            if text.startswith(fence) and not text.strip(fence[0]):
+                fence = ""
+            continue
+        opening = FENCE.match(line)
+        if opening:
+            fence = opening[1] or opening[2]
+            continue
+        if not (ROW.match(line) or REF.match(text) or text.startswith("[#")):
             continue
         named = refs(line, repo)
         if named:
-            yield line.rstrip("\r"), named
+            yield index, line, named, one_line_entry(lines, index)
 
 
 def read_issue(gh, repo, number):
@@ -91,8 +139,11 @@ def repo_of(item, default):
     return "/".join(url.split("/")[-2:]) if url else default
 
 
-def scan(gh, repo, tracker, layer_titles=()):
-    """Return (findings, notes) for the tree of one tracker.
+def scan(gh, repo, tracker, layer_titles=(), joining=()):
+    """Return (findings, notes, hand) for the tree of one tracker.
+
+    joining: issue numbers that a dry run would add, read as if already in the tree.
+    hand: one line for each row that names P3 work and must be edited by hand.
 
     A finding has: kind ("sub-issue" or "body row"), repo, number, title, state,
     parent_repo and parent (the issue that holds the link or the row), tracker.
@@ -101,8 +152,13 @@ def scan(gh, repo, tracker, layer_titles=()):
     root = read_issue(gh, repo, tracker)
     if root is None:
         raise ValueError(f"{repo}#{tracker}: no such issue, so no tree to check.")
-    findings, notes, cache = [], [], {}
+    findings, notes, hand, cache = [], [], [], {}
     queue, seen = [(repo, root, False)], {(repo, tracker)}  # False: it stays in the tree
+    for number in joining:
+        item = read_issue(gh, repo, number)
+        if item and not is_p3(item) and (repo, number) not in seen:
+            seen.add((repo, number))
+            queue.append((repo, item, False))
 
     def found(kind, item_repo, item, parent_repo, parent, **extra):
         findings.append({"kind": kind, "repo": item_repo, "number": item["number"],
@@ -117,23 +173,21 @@ def scan(gh, repo, tracker, layer_titles=()):
                                      or node["title"].startswith(LAYER_PREFIX)
                                      or node["title"] in layer_titles
                                      or any(n.lower() == "tracker" for n in node["labels"]))
-        for line, named in rows_of(node.get("body"), node_repo) if holds_rows else ():
+        for _, line, named, entry in rows_of(node.get("body"), node_repo) if holds_rows else ():
             for key in named:
                 if key not in cache:
                     cache[key] = read_issue(gh, *key)
-            real = [(key, cache[key]) for key in named
-                    if cache[key] and not cache[key].get("pull_request")]
-            held = [(key, item) for key, item in real if is_p3(item)]
+            held = [(key, cache[key]) for key in named
+                    if cache[key] and not cache[key].get("pull_request") and is_p3(cache[key])]
             if not held:
                 continue
-            unread = any(cache[key] is None and key[0] != node_repo for key in named)
-            if len(held) == len(real) and not unread:
+            if entry and len(held) == len(named) and only_names(line, [i["title"] for _, i in held]):
                 key, item = held[0]
                 found("body row", key[0], item, node_repo, number, line=line)
             else:
                 names = ", ".join(f"{k[0]}#{k[1]}" for k, _ in held)
-                notes.append(f"{node_repo}#{number} body: a row about other work names P3 "
-                             f"{names}. Not cut. Edit it by hand: {line}")
+                hand.append(f"{node_repo}#{number} body: a row with more than a P3 entry names "
+                            f"{names}. Not cut. Edit it by hand: {line}")
         if not (is_root or node.get("subs")):
             continue
         for kid in sub_issues(gh, node_repo, number):
@@ -146,7 +200,7 @@ def scan(gh, repo, tracker, layer_titles=()):
             if (kid_repo, kid["number"]) not in seen:
                 seen.add((kid_repo, kid["number"]))
                 queue.append((kid_repo, kid, leaves or is_p3(kid)))
-    return findings, notes
+    return findings, notes, hand
 
 
 def describe(finding, home):
@@ -172,7 +226,8 @@ def unlink(gh, findings):
             rows.setdefault(parent, set()).add(finding["line"])
     for (repo, number), lines in rows.items():
         body = read_issue(gh, repo, number)["body"] or ""  # fresh, so a late edit is kept
-        kept = [x for x in body.split("\n") if x.rstrip("\r") not in lines]
+        cut = {i for i, line, _, entry in rows_of(body, repo) if entry and line in lines}
+        kept = [x for i, x in enumerate(body.split("\n")) if i not in cut]
         gh("-X", "PATCH", f"repos/{repo}/issues/{number}", "-f", "body=" + "\n".join(kept))
 
 
@@ -185,23 +240,30 @@ def still_linked(gh, findings):
             and any(k["id"] == f["id"] for k in sub_issues(gh, f["parent_repo"], f["parent"]))]
 
 
-def enforce(gh, repo, tracker, layer_titles=(), apply=False):
-    """Print each break of the rule under one tracker. With apply, fix and read back."""
-    findings, notes = scan(gh, repo, tracker, layer_titles)
+def enforce(gh, repo, tracker, layer_titles=(), apply=False, joining=(), verdict=True):
+    """Print each break of the rule under one tracker. With apply, fix and read back.
+
+    Returns the number of rows left for a hand edit. verdict=False is the pass
+    before a sync: it prints no clean line and no hand rows, because the pass
+    after the sync reads the tree again and says both.
+    """
+    findings, notes, hand = scan(gh, repo, tracker, layer_titles, joining)
     verb = "unlinks" if apply else "would unlink"
     for finding in findings:
         print(f"P3 {verb}: {describe(finding, repo)}")
-    for note in notes:
+    for note in notes + (hand if verdict else []):
         print(f"P3 note: {note}")
-    if not findings:
-        print(f"P3 check: #{tracker} holds no P3 work.")
-    elif not apply:
+    if findings and not apply:
         print(f"P3 dry run: {len(findings)} to unlink, nothing changed. Add --apply to do it.")
-    else:
+    elif findings:
         unlink(gh, findings)
         left = still_linked(gh, findings) + scan(gh, repo, tracker, layer_titles)[0]
         if left:
             raise RuntimeError("P3 read-back failed, still under the tracker:\n" + "\n".join(
                 dict.fromkeys(describe(f, repo) for f in left)))
-        print(f"P3 read-back: {len(findings)} unlinked, none left under #{tracker}.")
-    return findings
+        print(f"P3 read-back: {len(findings)} unlinked.")
+    if verdict and hand:
+        print(f"P3 check: #{tracker} is not clean: {len(hand)} P3 row(s) left for a hand edit.")
+    elif verdict and not findings:
+        print(f"P3 check: #{tracker} holds no P3 work.")
+    return len(hand)

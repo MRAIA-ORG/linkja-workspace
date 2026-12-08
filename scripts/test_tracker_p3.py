@@ -4,7 +4,7 @@
 Every case runs main() against FakeGitHub, which stands in for `gh api`. HOME is
 a temporary folder, and starting any process raises, so no case can reach a real
 repo or real settings. The linux job of .github/workflows/ci.yml runs this file.
-A copy of the yw-workflow goal-tracker test (723f1d9), plus the linkja map case.
+A copy of the yw-workflow goal-tracker test (723f1d9), plus the linkja cases.
 """
 import contextlib
 import io
@@ -179,10 +179,11 @@ BODY = "\r\n".join([
     "ELI5: x. We left #10 out.",
     "| Ticket | What |",
     "| --- | --- |",
-    "| #10 | P3 row |",
+    "| #10 | Issue 10 |",
     "| #11 | keep, after #10 |",
-    "- [ ] [nit](https://github.com/o/r/issues/10)",
-    "1. o/r#10 numbered",
+    "- [ ] [Issue 10](https://github.com/o/r/issues/10)",
+    "1. o/r#10 open",
+    "",
     "#10 bare line",
     "- #11 keep",
     "- #404 no such issue",
@@ -206,15 +207,15 @@ def body_tree():
 def test_p3_body_rows_are_cut_and_other_lines_stay():
     hub = body_tree()
     code, out = run(hub, "--p3", "--apply")
-    assert code == 0 and "P3 read-back: 6 unlinked" in out, (code, out)
+    assert code == 1 and "P3 read-back: 4 unlinked" in out, (code, out)
     assert hub.issues[("o/r", 1)]["body"].split("\r\n") == [
         "ELI5: x. We left #10 out.", "| Ticket | What |", "| --- | --- |",
-        "| #11 | keep, after #10 |", "- #11 keep", "- #404 no such issue",
-        "3. Roundup: #10, glossary #11.",
+        "| #11 | keep, after #10 |", "", "#10 bare line", "- #11 keep", "- #404 no such issue",
+        "3. Roundup: #10, glossary #11.", "- Later: #10 and #10",
         "```", "- #10 in a code block", "```"], hub.issues[("o/r", 1)]["body"]
     assert hub.issues[("o/r", 2)]["body"] == "- #11"
     assert hub.issues[("o/r", 3)]["body"] == "- #10 blocks this"
-    assert "names P3 o/r#10. Not cut. Edit it by hand: | #11 | keep, after #10 |" in out, out
+    assert "names o/r#10. Not cut. Edit it by hand: | #11 | keep, after #10 |" in out, out
     assert "Edit it by hand: 3. Roundup: #10, glossary #11." in out, out
 
 
@@ -229,13 +230,15 @@ def test_a_direct_sub_issue_with_sub_issues_is_a_layer_whatever_its_title():
 
 def test_a_row_that_also_names_other_work_is_never_cut_whatever_leads_it():
     rows = ["- #12 blocks #5", "| #12 | #5 | #13 |", "- #5 then #12",
-            "- #12 see o/private#7"]  # a 404 in another repo may be work we cannot read
-    hub = tree("\n".join(rows + ["| #12 | #13 |", "- #12 fixed, no #404"]))
+            "- #12 see o/private#7",  # a 404 in another repo may be work we cannot read
+            "- #12 fixed, no #404"]
+    hub = tree("\n".join(rows + ["| #12 | #13 |"]))
     hub.add(5, "P2")
     hub.add(12, "P3")
     hub.add(13, "P3")
     for flags in (["--sync", "--apply"], ["--p3", "--apply"]):
         code, out = run(hub, *flags)
+        assert code == 1, (code, out)
         assert hub.issues[("o/r", 1)]["body"].split("\n") == rows, (code, out, hub.issues[("o/r", 1)])
         for row in rows:
             assert f"Edit it by hand: {row}" in out, (row, out)
@@ -289,7 +292,7 @@ def test_the_default_is_a_dry_run_that_changes_nothing():
         body = hub.issues[("o/r", 1)]["body"]
         code, out = run(hub, *argv)
         assert "P3 would unlink: #12 (Issue 12)" in out and "nothing changed" in out, (argv, out)
-        assert "body row in #1: | #10 | P3 row |" in out, (argv, out)
+        assert "body row in #1: | #10 | Issue 10 |" in out, (argv, out)
         assert 12 in hub.kids(2) and hub.issues[("o/r", 1)]["body"] == body, (argv, hub.writes)
         assert not [w for w in hub.writes if w[0] == "DELETE" or "body" in w[2]], (argv, hub.writes)
 
@@ -363,6 +366,122 @@ def test_the_linkja_map_keeps_the_hand_written_body_and_still_guards_p3():
     assert code == 0 and "P3 read-back: 3 unlinked" in out, (code, out)
     assert (hub.kids(tracker), hub.kids(2)) == ([2], [3]), hub.subs
     assert hub.issues[("o/r", tracker)]["body"] == "**Goal.** by hand\n- #11", out
+
+
+# Review round 1 of linkja PR #131. B1 to B5 are the finding numbers.
+
+def joining_tree():
+    """#4 is not under a layer yet. It has a P3 sub-issue and a P3 body row."""
+    hub = tree()
+    hub.add(4, "slice:core", body="- #6")
+    hub.add(5, "P3", parent=4)
+    hub.add(6, "P3")
+    return hub
+
+
+def test_b1_p3_that_joins_with_a_moved_ticket_is_caught_in_the_same_run():
+    hub = joining_tree()
+    code, out = run(hub, "--sync", "--dry-run")
+    assert code == 0 and hub.writes == [] and "holds no P3 work" not in out, (code, out)
+    assert "P3 would unlink: #5" in out and "P3 would unlink: #6" in out, out
+    assert "P3 dry run: 2 to unlink" in out, out
+    hub = joining_tree()
+    code, out = run(hub, "--sync", "--apply")
+    assert code == 0 and "holds no P3 work" not in out and "2 unlinked" in out, (code, out)
+    assert hub.kids(2) == [3, 4] and hub.kids(4) == [] and hub.issues[("o/r", 4)]["body"] == "", out
+
+
+def test_b2_a_row_left_for_a_hand_edit_is_never_reported_clean():
+    for argv in (["--p3"], ["--p3", "--apply"], ["--sync", "--apply"], ["--sync", "--dry-run"],
+                 ["--p3", "--tracker", "1"]):
+        hub = tree("- #10 then #3")
+        hub.add(10, "P3")
+        code, out = run(hub, *argv, map_text="body: none\n" + MAP)
+        assert code == 1 and "holds no P3 work" not in out, (argv, code, out)
+        assert "1 P3 row(s) left for a hand edit" in out, (argv, out)
+        assert hub.issues[("o/r", 1)]["body"] == "- #10 then #3", (argv, out)
+    code, out = run(tree(), "--p3")
+    assert code == 0 and "holds no P3 work" in out, (code, out)
+
+
+def test_b3_a_layer_whose_tickets_were_all_deferred_stays_open():
+    hub = tree()
+    hub.issues[("o/r", 3)]["labels"].append("P3")
+    code, out = run(hub, "--sync", "--apply")
+    assert code == 0 and hub.kids(2) == [] and hub.issues[("o/r", 2)]["state"] == "open", (code, out)
+
+
+def test_b3_a_layer_whose_other_tickets_are_closed_still_closes():
+    hub = tree()
+    hub.issues[("o/r", 3)]["state"] = "closed"
+    code, out = run(hub, "--sync", "--apply")
+    assert code == 0 and hub.issues[("o/r", 2)]["state"] == "closed", (code, out)
+
+
+def kept(body, *also_p3):
+    """--p3 --apply must leave this body as it is and ask for a hand edit."""
+    hub = tree(body)
+    for number in (10, *also_p3):
+        hub.add(number, "P3")
+    code, out = run(hub, "--p3", "--apply")
+    assert hub.issues[("o/r", 1)]["body"] == body, (body, hub.issues[("o/r", 1)]["body"], out)
+    return code, out
+
+
+def test_b4_a_prose_list_item_is_not_cut():
+    code, out = kept("- Owner decision 2026-11-18: lanes stay closed. Do not reopen them until #10 ships.")
+    assert code == 1 and "Edit it by hand" in out, (code, out)
+
+
+def test_b4_a_paragraph_that_starts_with_a_p3_reference_is_not_cut():
+    for body in ("#10 waits on the new salt file\nbecause sites hold old files.",
+                 "- #10\n  because sites hold old files.", "- #10\nbecause sites hold old files.",
+                 "- #10\n\n  because sites hold old files.", "- #10\n  - a child item"):
+        code, out = kept(body)
+        assert code == 1 and "Edit it by hand" in out, (body, code, out)
+
+
+def test_b4_a_row_that_names_another_repo_is_not_cut():
+    for body in ("- #10 and PR linkja-matching#4 hold the release", "- #10 linkja-core#12",
+                 "| #10 | o/other#4 |"):
+        code, out = kept(body)
+        assert code == 1 and "Edit it by hand" in out, (body, code, out)
+
+
+def test_b4_a_line_in_a_longer_fence_is_not_cut():
+    for body in ("````\n```\n- #10\n```\n````", "~~~~\n~~~\n- #10\n~~~~", "```\n~~~\n- #10\n```",
+                 "````\n```` text\n- #10\n````"):
+        code, out = kept(body)
+        assert code == 0 and "holds no P3 work" in out, (body, code, out)
+
+
+def test_b4_only_the_entry_is_cut_when_the_same_line_is_prose_elsewhere():
+    hub = tree("- #10\n\n- #10\n  and why it waits.")
+    hub.add(10, "P3")
+    code, out = run(hub, "--p3", "--apply")
+    assert hub.issues[("o/r", 1)]["body"] == "\n- #10\n  and why it waits.", (code, out)
+
+
+def test_b5_sync_without_apply_never_moves_a_p3_that_has_no_slice_label():
+    hub = tree()
+    hub.add(4, "P3", parent=2)
+    code, out = run(hub, "--sync")
+    assert hub.writes == [] and hub.kids(1) == [2] and hub.kids(2) == [3, 4], (code, out, hub.writes)
+
+
+def test_b5_an_open_p3_ticket_does_not_hold_its_layer_open():
+    hub = tree()
+    hub.issues[("o/r", 3)]["state"] = "closed"
+    hub.add(4, "slice:core", "P3", parent=2)
+    code, out = run(hub, "--sync")
+    assert hub.issues[("o/r", 2)]["state"] == "closed", (code, out, hub.writes)
+
+
+def test_b5_the_workflow_runs_the_sync_with_apply():
+    text = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "tracker.yml").read_text(encoding="utf-8")
+    runs = [x.strip() for x in text.splitlines()
+            if "tracker_sync.py" in x and not x.lstrip().startswith("#")]
+    assert runs == ["run: python3 scripts/tracker_sync.py --sync --apply"], runs
 
 
 failed = []

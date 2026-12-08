@@ -3,6 +3,7 @@
 # It spends Actions minutes on each of the five issue events below (owner yes,
 # 2026-11-18).
 # --apply unlinks P3 work from the tracker tree: a tracker never holds P3.
+# The job fails while a P3 row is left for a hand edit.
 # The logic: scripts/tracker_sync.py. The P3 cases are in
 # scripts/test_tracker_p3.py. The label -> layer map: .github/tracker-layers.yml.
 name: tracker
@@ -25,8 +26,11 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # Stdlib python3 and gh come with the runner. No event data enters the
       # script: it reads the current state of the tracker from the API.

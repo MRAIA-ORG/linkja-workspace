@@ -15,3 +15,6 @@ layers:
   "slice:linkage": "Layer: Linkage functions (roadmap steps 2 to 6)"
   "slice:rollout": "Layer: Cost per day and rollout (step 7, releases)"
   "slice:tooling": "Layer: Tooling (workspace scripts and docs)"
+# A lane issue says what to do next. It is no work item, so no layer holds it.
+exempt:
+  - "lane"
