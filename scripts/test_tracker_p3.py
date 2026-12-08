@@ -484,6 +484,61 @@ def test_b5_the_workflow_runs_the_sync_with_apply():
     assert runs == ["run: python3 scripts/tracker_sync.py --sync --apply"], runs
 
 
+# Review round 2 of linkja PR #131.
+
+def test_r1_migrate_catches_p3_that_joins_with_a_moved_ticket():
+    hub = joining_tree()
+    code, out = run(hub, "--migrate", "--dry-run")
+    assert code == 0 and hub.writes == [] and "P3 dry run: 2 to unlink" in out, (code, out)
+    hub = joining_tree()
+    code, out = run(hub, "--migrate", "--apply")
+    assert code == 0 and "P3 unlinks: #5" in out and "P3 read-back: 2 unlinked" in out, (code, out)
+    assert hub.kids(2) == [3, 4] and hub.kids(4) == [] and hub.issues[("o/r", 4)]["body"] == "", out
+
+
+def test_r1_migrate_is_not_clean_while_a_row_needs_a_hand_edit():
+    for flag in ("--apply", "--dry-run"):
+        hub = tree("- #10 then #3")
+        hub.add(10, "P3")
+        # body: none, so a refused body cannot be what makes the exit code 1
+        code, out = run(hub, "--migrate", flag, map_text="body: none\n" + MAP)
+        assert code == 1 and "holds no P3 work" not in out, (flag, code, out)
+        assert "1 P3 row(s) left for a hand edit" in out, (flag, out)
+
+
+def test_r1_migrate_dry_run_reads_a_layer_it_would_link():
+    hub = FakeGitHub()
+    hub.add(1, "tracker", title="Goal", body=GOAL)
+    hub.add(2, "slice:core", title="Layer: Core")  # made by a crashed run, not linked
+    hub.add(5, "P3", parent=2)
+    code, out = run(hub, "--migrate", "--dry-run")
+    assert code == 0 and hub.writes == [] and "P3 would unlink: #5" in out, (code, out)
+
+
+def test_r2_a_table_header_row_is_not_cut():
+    code, out = kept("| #10 | Issue 10 |\n| --- | --- |\n| #3 | x |")
+    assert code == 1 and "Edit it by hand: | #10 | Issue 10 |" in out, (code, out)
+
+
+def test_r3_a_closed_layer_with_no_ticket_reopens():
+    hub = tree()
+    del hub.issues[("o/r", 3)]
+    hub.subs[("o/r", 2)] = []
+    hub.issues[("o/r", 2)]["state"] = "closed"
+    code, out = run(hub, "--sync")
+    assert code == 0 and hub.writes == [("PATCH", "issues/2", {"state": "open"})], (code, out, hub.writes)
+
+
+def test_the_linkja_map_exempts_lane_issues():
+    text = (Path(__file__).resolve().parent.parent / ".github" / "tracker-layers.yml").read_text(encoding="utf-8")
+    hub = FakeGitHub()
+    hub.add(129, title="Goal")
+    hub.add(4, "lane")
+    hub.add(5)  # the control: an issue with no label is listed
+    code, out = run(hub, "--sync", "--dry-run", map_text=text)
+    assert "#5 has no slice: label" in out and "#4 has no slice: label" not in out, (code, out)
+
+
 failed = []
 for name, test in list(globals().items()):
     if name.startswith("test_"):
