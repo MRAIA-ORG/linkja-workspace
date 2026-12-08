@@ -18,9 +18,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # AGENTS.md is a plain copy: Windows checks out a committed symlink as a text file.
+      # AGENTS.md is a plain copy. A checkout with core.symlinks=false (e.g. on Windows) gets a
+      # committed symlink as a text file that holds only the target name.
       - name: AGENTS.md matches CLAUDE.md
         run: |
+          [ ! -L CLAUDE.md ] && [ ! -L AGENTS.md ] || { echo "CLAUDE.md and AGENTS.md must be plain files"; exit 1; }
           cmp -s CLAUDE.md AGENTS.md || { echo "AGENTS.md differs from CLAUDE.md: run cp CLAUDE.md AGENTS.md"; exit 1; }
       - name: Clone test
         run: scripts/test-clone-all.sh
