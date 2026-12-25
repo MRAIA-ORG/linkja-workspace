@@ -1,7 +1,9 @@
 #!/bin/sh
-# Negative and boundary cases for the batchSize guard in test-golden-hashing.sh.
+# Negative and boundary cases for the batchSize guard and the output file count
+# checks in test-golden-hashing.sh.
 # Uses invented git repos in a temporary folder.
-# Values that pass the guard stop at the missing test secret (cp:).
+# batchSize values that pass the guard stop at the missing test secret (cp:).
+# The file count cases use fake cmake, make, mvn and java, so nothing is built.
 # Needs Java 25, git and python3.
 set -eu
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
@@ -37,14 +39,16 @@ git -C "$work/linkja-test-data" -c user.name=test -c user.email=test@example.com
 config_rel="src/main/resources/config.properties"
 mkdir -p "$work/linkja-hashing/src/main/resources"
 
+commit_config() {
+  printf '%s' "$2" > "$work/linkja-hashing/$config_rel"
+  git -C "$work/linkja-hashing" add "$config_rel"
+  git -C "$work/linkja-hashing" -c user.name=test -c user.email=test@example.com commit -q -m "$1"
+}
+
 failed=0
-run_case() {
+check_run() {
   name=$1
   expected=$2
-  content=$3
-  printf '%s' "$content" > "$work/linkja-hashing/$config_rel"
-  git -C "$work/linkja-hashing" add "$config_rel"
-  git -C "$work/linkja-hashing" -c user.name=test -c user.email=test@example.com commit -q -m "$name"
 
   set +e
   out=$("$hashing_test" "$work" 2>&1)
@@ -68,6 +72,11 @@ run_case() {
   esac
 }
 
+run_case() {
+  commit_config "$1" "$3"
+  check_run "$1" "$2"
+}
+
 run_case "overwrite-equals" "less than the 1001 test rows" "$(printf 'batchSize = 10000\nbatchSize=500\n')"
 run_case "overwrite-space" "less than the 1001 test rows" "$(printf 'batchSize = 10000\nbatchSize 500\n')"
 run_case "line-continuation" "less than the 1001 test rows" "$(printf 'batchSize = 10\\\n00\n')"
@@ -77,5 +86,60 @@ run_case "above-int-max" "Java int limit" "$(printf 'batchSize = 2147483648\n')"
 run_case "huge-int" "Java int limit" "$(printf 'batchSize = 99999999999999999999\n')"
 run_case "exact-rows" "cp: " "$(printf 'batchSize = 1001\n')"
 run_case "int-max" "cp: " "$(printf 'batchSize = 2147483647\n')"
+
+# The file count checks come after the build and the hashing run. The fake tools
+# build nothing. The fake java runs the real java for BatchSize.java. For the
+# hashing run it writes the number of empty output files that a case asks for.
+# It must come after the cases above, which need the test secret to be missing.
+commit_config "file-counts" "$(printf 'batchSize = 10000\n')"
+mkdir -p "$work/linkja-crypto/src/include"
+: > "$work/linkja-crypto/src/include/.keep"
+git -C "$work/linkja-crypto" add src/include/.keep
+git -C "$work/linkja-crypto" -c user.name=test -c user.email=test@example.com commit -q -m "add include folder"
+mkdir -p "$work/linkja-test-data/crypto/secret" "$work/linkja-test-data/matching" "$work/bin"
+: > "$work/linkja-test-data/crypto/secret/linkja_secret.h"
+: > "$work/linkja-test-data/matching/private-agg.key"
+for tool in cmake make mvn; do
+  printf '#!/bin/sh\n' > "$work/bin/$tool"
+done
+cat > "$work/bin/java" <<'SH'
+#!/bin/sh
+case "$*" in
+  *BatchSize.java*) exec "$REAL_JAVA" "$@" ;;
+  *--patientFile*) ;;
+  *) exit 0 ;;
+esac
+write_files() { # count, name before the number, name after the number
+  i=0
+  while [ "$i" -lt "$1" ]; do
+    i=$((i + 1))
+    : > "data/input/$2$i$3"
+  done
+}
+write_files "$HASH_FILES" hashes_ .enc
+write_files "$HASH_FILES" hashes_ .csv
+write_files "$CROSSWALK_FILES" DONOTSEND_crosswalk_ .csv
+write_files "$INVALID_FILES" DONOTSEND_invaliddata_ .csv
+SH
+chmod +x "$work/bin/cmake" "$work/bin/make" "$work/bin/mvn" "$work/bin/java"
+REAL_JAVA=$(command -v java)
+export REAL_JAVA
+PATH="$work/bin:$PATH"
+
+# The numbers are the hash, crosswalk and invalid data files that the run writes.
+count_case() {
+  export HASH_FILES="$3" CROSSWALK_FILES="$4" INVALID_FILES="$5"
+  check_run "$1" "$2"
+}
+
+# One file of each type passes the three checks and stops at the header of the
+# empty hash file. So each case below fails only because of its own file type.
+count_case "one-of-each" "FAIL: the header ends early" 1 1 1
+count_case "no-hash" "FAIL: expected one hash file" 0 1 1
+count_case "two-hash" "FAIL: expected one hash file" 2 1 1
+count_case "no-crosswalk" "FAIL: expected one crosswalk file" 1 0 1
+count_case "two-crosswalk" "FAIL: expected one crosswalk file" 1 2 1
+count_case "no-invalid" "FAIL: expected one invalid data file" 1 1 0
+count_case "two-invalid" "FAIL: expected one invalid data file" 1 1 2
 
 [ "$failed" -eq 0 ]

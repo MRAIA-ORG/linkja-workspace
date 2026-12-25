@@ -80,7 +80,7 @@ A check that cannot fail is worth nothing. The mutation gate that proved this by
 OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" linkja-workspace/scripts/test-golden-hashing.sh
 ```
 
-`scripts/test-golden-hashing-guards.sh` runs negative and boundary cases for the `batchSize` check in the `golden-hashing` job before the golden test.
+`scripts/test-golden-hashing-guards.sh` runs negative and boundary cases for the `batchSize` check and for the three checks of the number of output files. It runs in the `golden-hashing` job before the golden test.
 
 To change the hash values on purpose, run the same command with `GOLDEN_UPDATE=1` in front. The owner must agree to the change first.
 
