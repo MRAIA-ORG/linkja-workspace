@@ -2,9 +2,9 @@
 # Golden test of hashing: it locks today's hash values end to end.
 # It hashes the linkja-test-data patients with the sample salt file and the test
 # library secret, decrypts the hash file with linkja-matching, and compares the
-# decrypted CSV and the plain header fields of the hash file with the saved files
-# in tests/golden-hashing/. The hash file holds a random session key, so its
-# own bytes change on each run.
+# decrypted CSV, the plain header fields of the hash file, the crosswalk file
+# and the rejected rows file with the saved files in tests/golden-hashing/. The
+# hash file holds a random session key, so its own bytes change on each run.
 #
 # Usage: scripts/test-golden-hashing.sh [parent-dir]
 #   parent-dir  folder with linkja-crypto, linkja-hashing, linkja-matching and
@@ -94,8 +94,16 @@ enc=$1
 csv=${enc%.enc}.csv
 [ -f "$csv" ] || fail "linkja-matching wrote no decrypted CSV"
 
-# The CSV has CRLF line ends. The saved copy keeps LF, as .editorconfig asks.
+# The CSVs have CRLF line ends. The saved copies keep LF, as .editorconfig asks.
 tr -d '\r' < "$csv" > "$work/hashes.csv"
+
+set -- "$run"/data/input/DONOTSEND_crosswalk_*.csv
+[ $# -eq 1 ] && [ -f "$1" ] || fail "expected one crosswalk file, found: $*"
+tr -d '\r' < "$1" > "$work/crosswalk.csv"
+
+set -- "$run"/data/input/DONOTSEND_invaliddata_*.csv
+[ $# -eq 1 ] && [ -f "$1" ] || fail "expected one invalid data file, found: $*"
+tr -d '\r' < "$1" > "$work/invaliddata.csv"
 
 # The plain header of the hash file (format v1, ADR 0001), one field a line.
 # Each marker and delimiter must match, so any changed byte in it fails.
@@ -131,13 +139,13 @@ PY
 
 if [ "${GOLDEN_UPDATE:-}" = 1 ]; then
   mkdir -p "$expected"
-  cp "$work/hashes.csv" "$work/header.txt" "$expected/"
+  cp "$work/hashes.csv" "$work/header.txt" "$work/crosswalk.csv" "$work/invaliddata.csv" "$expected/"
   echo "Wrote the expected files in $expected"
   exit 0
 fi
 
 failed=0
-for f in header.txt hashes.csv; do
+for f in header.txt hashes.csv crosswalk.csv invaliddata.csv; do
   [ -f "$expected/$f" ] || fail "no expected file $expected/$f"
   if ! cmp -s "$expected/$f" "$work/$f"; then
     echo "FAIL: $f differs from $expected/$f (first lines of the diff):"
@@ -146,4 +154,4 @@ for f in header.txt hashes.csv; do
   fi
 done
 [ "$failed" -eq 0 ] || exit 1
-echo "PASS: hash values and header fields match tests/golden-hashing/"
+echo "PASS: hash values, header fields, crosswalk and invalid data match tests/golden-hashing/"

@@ -74,7 +74,7 @@ A check that cannot fail is worth nothing. The mutation gate that proved this by
 
 ### Golden test of hashing
 
-`scripts/test-golden-hashing.sh` hashes the linkja-test-data patients with the sample salt file and the published test secret. It decrypts the hash file with linkja-matching. Then it compares the decrypted CSV and the plain header fields of the hash file with the files in `tests/golden-hashing/`. It assembles the committed `HEAD` of linkja-crypto, linkja-hashing and linkja-matching from the parent folder. The `golden-hashing` job in `.github/workflows/ci.yml` runs it on the `develop` branch of each program. To run it on macOS:
+`scripts/test-golden-hashing.sh` hashes the linkja-test-data patients with the sample salt file and the published test secret. It decrypts the hash file with linkja-matching. Then it compares the decrypted CSV, the plain header fields of the hash file, the crosswalk file and the rejected rows file with the files in `tests/golden-hashing/`. It assembles the committed `HEAD` of linkja-crypto, linkja-hashing and linkja-matching from the parent folder. The `golden-hashing` job in `.github/workflows/ci.yml` runs it on the `develop` branch of each program. To run it on macOS:
 
 ```sh
 OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" linkja-workspace/scripts/test-golden-hashing.sh
@@ -97,7 +97,7 @@ The report name holds the time of the run, so the script finds the report by the
 linkja-workspace/scripts/test-golden-matching.sh
 ```
 
-`scripts/test-golden-matching-guards.sh` runs negative cases for the `siteid` and `GOLDEN_UPDATE` checks in the `golden-matching` job before the golden test.
+`scripts/test-golden-matching-guards.sh` runs negative and good-input cases for the `siteid` and `GOLDEN_UPDATE` checks in the `golden-matching` job before the golden test.
 
 To run it without some match rules, put the rules to keep in `GOLDEN_RULES`, e.g. `GOLDEN_RULES=0,1,2,3,5,6,7,8,9,10,11,12` to remove rule 4. Then `report.txt` must differ for rules 4, 5, 6, 7, 9 and 10. Rule 0 compares each hash column alone. So when one of rules 0, 1, 2, 3, 8, 11 and 12 is removed, the other rules still link the same pairs. For those seven rules, only `rules.txt` shows the missing rule.
 

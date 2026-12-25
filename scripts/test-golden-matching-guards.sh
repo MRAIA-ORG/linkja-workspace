@@ -1,5 +1,5 @@
 #!/bin/sh
-# Negative cases for the input and flag guards in test-golden-matching.sh.
+# Negative and good-input cases for the input and flag guards in test-golden-matching.sh.
 # Copies the script and its test files into a temporary folder.
 # Gives the script an empty parent-dir, so no case can reach the Maven build.
 set -eu
