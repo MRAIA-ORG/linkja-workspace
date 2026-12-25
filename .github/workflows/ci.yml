@@ -95,5 +95,7 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
+      - name: Golden matching guard cases
+        run: linkja-workspace/scripts/test-golden-matching-guards.sh
       - name: Golden test of matching
         run: linkja-workspace/scripts/test-golden-matching.sh
