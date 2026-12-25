@@ -58,6 +58,8 @@ JAVA
 batch=$(java "$work/BatchSize.java" "$config") || fail "Java could not read $config"
 [ -n "$batch" ] || fail "batchSize is not set in linkja-hashing config.properties. Set it to $rows or more."
 case $batch in *[!0-9]*) fail "batchSize '$batch' in linkja-hashing config.properties is not a number.";; esac
+python3 -c 'import sys; sys.exit(int(sys.argv[1]) > 2147483647)' "$batch" ||
+  fail "batchSize $batch in linkja-hashing config.properties is more than the Java int limit 2147483647."
 [ "$batch" -ge "$rows" ] ||
   fail "batchSize $batch in linkja-hashing config.properties is less than the $rows test rows." \
     "The row order can change."
