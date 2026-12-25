@@ -74,7 +74,7 @@ A check that cannot fail is worth nothing. The mutation gate that proved this by
 
 ### Golden test of hashing
 
-`scripts/test-golden-hashing.sh` hashes the linkja-test-data patients with the sample salt file and the published test secret. It decrypts the hash file with linkja-matching. Then it compares the decrypted CSV and the plain header fields of the hash file with the files in `tests/golden-hashing/`. It assembles the committed `HEAD` of linkja-crypto, linkja-hashing and linkja-matching from the parent folder. The `golden-hashing` job in `.github/workflows/ci.yml` runs it on the `develop` branch of each program. To run it on macOS:
+`scripts/test-golden-hashing.sh` hashes the linkja-test-data patients with the sample salt file and the published test secret. It decrypts the hash file with linkja-matching. Then it compares the decrypted CSV, the plain header fields of the hash file, the crosswalk file and the rejected rows file with the files in `tests/golden-hashing/`. It assembles the committed `HEAD` of linkja-crypto, linkja-hashing and linkja-matching from the parent folder. The `golden-hashing` job in `.github/workflows/ci.yml` runs it on the `develop` branch of each program. To run it on macOS:
 
 ```sh
 OPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" linkja-workspace/scripts/test-golden-hashing.sh
