@@ -1,9 +1,10 @@
 #!/bin/sh
 # Negative and boundary cases for the batchSize guard in test-golden-hashing.sh.
-# Uses invented git repos in a temporary folder; values that pass the guard stop
-# at the missing test secret (cp:).
+# Uses invented git repos in a temporary folder.
+# Values that pass the guard stop at the missing test secret (cp:).
 # Needs Java 25, git and python3.
 set -eu
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
 here=$(cd "$(dirname "$0")" && pwd)
 hashing_test="$here/test-golden-hashing.sh"

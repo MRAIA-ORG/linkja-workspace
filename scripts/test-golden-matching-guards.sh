@@ -1,7 +1,7 @@
 #!/bin/sh
 # Negative cases for the input and flag guards in test-golden-matching.sh.
-# Copies the script and expected directory into a temporary folder with an empty
-# parent directory so no case can reach the Maven build.
+# Copies the script and its test files into a temporary folder.
+# Gives the script an empty parent-dir, so no case can reach the Maven build.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -51,6 +51,9 @@ run_case() {
 }
 
 run_case "golden-update-with-rules" "GOLDEN_UPDATE=1 with GOLDEN_RULES" env GOLDEN_UPDATE=1 GOLDEN_RULES=0
+
+reset_input
+run_case "good-input" "git archive of" env -u GOLDEN_UPDATE -u GOLDEN_RULES
 
 reset_input
 mv "$input/hashes_002.csv" "$input/hashes_003.csv"
