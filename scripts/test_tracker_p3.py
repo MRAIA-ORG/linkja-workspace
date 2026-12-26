@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tracker_test_helpers import (  # noqa: E402
-    FakeGitHub, GOAL, HOME, MAP, kept, no_process, run, tree,
+    FakeGitHub, GOAL, MAP, kept, run, tree,
 )
 import tracker_p3  # noqa: E402
 import tracker_sync  # noqa: E402

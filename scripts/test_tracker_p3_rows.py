@@ -96,31 +96,43 @@ def test_n4_pipeless_table_data_rows_cut_pure_p3_and_flag_mixed():
     assert code == 0 and "P3 read-back: 1 unlinked" in out, (code, out)
     assert hub.issues[("o/r", 1)]["body"] == "Ticket | What\n--- | ---\n#3 | keep", out
 
+    code, out = kept("a | b\n--|--\njust text\nother | #10")
+    assert code == 1 and "Edit it by hand: other | #10" in out, (code, out)
+
 
 def test_n4_blockquoted_rows_are_flagged_and_not_cut():
-    for body in ("> - #10", "> | #10 |", ">> - #10"):
+    for body in ("> - #10", "> | #10 |", ">> - #10",
+                 "> T | W\n> --|--\n> other | #10",
+                 "> Ticket | #10\n> --- | ---\n> #3 | keep",
+                 "> Ticket | What\n> --- | ---\n> #10 | Issue 10"):
         code, out = kept(body)
-        assert code == 1 and f"Edit it by hand: {body}" in out, (body, code, out)
+        assert code == 1 and "Edit it by hand: >" in out, (body, code, out)
 
 
 def test_m2_line_start_issue_links_are_flagged_and_not_cut():
     for body in ("[the nit](https://github.com/o/r/issues/10)",
-                 "[the nit](https://github.com/o/r/issues/10) later"):
+                 "[the nit](https://github.com/o/r/issues/10) later",
+                 "[[macOS] build fails](https://github.com/o/r/issues/10)",
+                 "[fix a[0] read](https://github.com/o/r/issues/10)"):
         code, out = kept(body)
         assert code == 1 and f"Edit it by hand: {body}" in out, (body, code, out)
 
 
 def test_m2_line_start_emphasis_refs_are_flagged_and_not_cut():
-    for body in ("**#10**", "**#10** later", "_#10_", "_#10_ later", "__#10__", "__#10__ later"):
+    for body in ("**#10**", "**#10** later", "_#10_", "_#10_ later",
+                 "__#10__", "__#10__ later", "_o/r#10_ later"):
         code, out = kept(body)
         assert code == 1 and f"Edit it by hand: {body}" in out, (body, code, out)
 
 
 def test_m2_gh_shorthand_and_underscore_list_items():
-    for body in ("- GH-10", "- gh-10", "- _#10_", "- __#10__"):
+    for body in ("- GH-10", "- gh-10", "- _#10_", "- __#10__",
+                 "- _r#10_", "- __o/r#10__ open"):
         hub = nested_tree(body, 10)
         code, out = run(hub, "--p3", "--apply")
         assert code == 0 and hub.issues[("o/r", 1)]["body"] == "", (body, code, out)
+    assert tracker_p3.refs("__linkja-workspace#10__", "o/r") == [("o/linkja-workspace", 10)]
+    assert tracker_p3.refs("_r#10", "o/r") == [("o/_r", 10)]
     code, out = kept("- GH-10 blocks #3")
     assert code == 1 and "Edit it by hand: - GH-10 blocks #3" in out, (code, out)
 
@@ -128,9 +140,11 @@ def test_m2_gh_shorthand_and_underscore_list_items():
 # --- Pin tests (already working or out of scope on master) ---
 
 def test_pin_p3_parent_with_non_p3_child_or_prose_stays_uncut():
-    for body in ("- #10\n  - #3", "- #10\n  because sites hold old files."):
+    for body in ("- #10\n  - #3", "- #10\n  because sites hold old files.",
+                 "| #10 |\n:--", "| #10 |\n:-:", "| #10 |\n---",
+                 "    Ticket | What\n    --- | ---\n    #10 | Issue 10"):
         code, out = kept(body)
-        assert code == 1 and "Edit it by hand: - #10" in out, (body, code, out)
+        assert code == 1 and "Edit it by hand:" in out, (body, code, out)
     hub = nested_tree("- #10\n  - #12\n  - #3", 10, 12)
     code, out = run(hub, "--p3", "--apply")
     assert code == 1 and hub.issues[("o/r", 1)]["body"] == "- #10\n  - #3", (code, out)
@@ -145,6 +159,7 @@ def test_pin_bold_list_item_is_still_cut():
 def test_pin_same_repo_short_ref_works():
     assert tracker_p3.refs("- linkja-workspace#10", "MRAIA-ORG/linkja-workspace") == [
         ("MRAIA-ORG/linkja-workspace", 10)]
+    assert tracker_p3.refs("repo_#10", "o/r") == [("o/repo_", 10)]
     hub = nested_tree("- r#10", 10)
     code, out = run(hub, "--p3", "--apply")
     assert code == 0 and hub.issues[("o/r", 1)]["body"] == "", (code, out)
@@ -152,7 +167,8 @@ def test_pin_same_repo_short_ref_works():
 
 def test_pin_out_of_scope_forms_stay_unchanged():
     for body in ("Later: #10", "o/r/issues/10", "- o/r/issues/10", "<li>#10</li>",
-                 "```\n- #10", "[Note](https://example.com) later #10",
+                 "```\n- #10", "> ```\n> - #10\n> ```",
+                 "[Note](https://example.com) later #10",
                  "Topic | Note\n---\nother | #10"):
         code, out = kept(body)
         assert code == 0 and "holds no P3 work" in out, (body, code, out)
