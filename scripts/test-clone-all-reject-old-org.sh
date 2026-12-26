@@ -2,11 +2,11 @@
 # Prove that test-clone-all.sh rejects the old linkja org as the default in
 # clone-all.sh. Uses local bare stand-in repos with network protocols blocked,
 # and passes only when test-clone-all.sh exits non-zero with
-# "cannot mirror linkja-workspace".
+# "FAIL: cannot mirror linkja-workspace from https://github.com/linkja".
 # Usage: scripts/test-clone-all-reject-old-org.sh
 set -eu
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
-unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS LINKJA_GIT_BASE
+unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_ALLOW_PROTOCOL LINKJA_GIT_BASE
 
 here=$(cd "$(dirname "$0")" && pwd)
 old_org="https://github.com/linkja"
@@ -78,8 +78,8 @@ if [ "$rc" -eq 0 ]; then
   exit 1
 fi
 
-if ! printf '%s\n' "$out" | grep '^FAIL: ' | grep -qF "cannot mirror linkja-workspace"; then
-  echo "FAIL: expected 'FAIL: cannot mirror linkja-workspace', got exit $rc:"
+if ! printf '%s\n' "$out" | grep -qxF "FAIL: cannot mirror linkja-workspace from $old_org"; then
+  echo "FAIL: expected 'FAIL: cannot mirror linkja-workspace from $old_org', got exit $rc:"
   printf '%s\n' "$out"
   exit 1
 fi
