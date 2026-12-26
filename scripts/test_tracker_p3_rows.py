@@ -2,8 +2,9 @@
 """Offline tests for nested P3 entries and extra row forms in tracker_p3.py.
 
 Run: python3 scripts/test_tracker_p3_rows.py
-Covers issue #148 (n1, N4, m2) plus pin tests for already-working and
-out-of-scope forms. The linux job of .github/workflows/ci.yml runs this file.
+Covers issues #148 (n1, N4, m2) and #232 (list-marker fences, indented code
+fences, underscore owner refs, nested link brackets, and thematic table breaks)
+plus pin tests. The linux job of .github/workflows/ci.yml runs this file.
 """
 import sys
 from pathlib import Path
@@ -187,6 +188,94 @@ def test_pin_out_of_scope_forms_stay_unchanged():
                  "Topic | Note\n---\nother | #10"):
         code, out = kept(body)
         assert code == 0 and "holds no P3 work" in out, (body, code, out)
+
+
+# --- Issue #232: fence, indented code, ref, link, and table edge cases ---
+
+def test_232_list_marker_fences_protect_inner_lines_and_close_cleanly():
+    for body in ("- ```\n  - #10\n  - #3\n  ```", "- ```\n  - #10\n  ```",
+                 "1. ~~~\n   - #10\n   ~~~", "- - ```\n    - #10\n    ```",
+                 "> - ```\n>   - #10\n>   ```",
+                 "-     ```\n      - #10\n      ```"):
+        code, out = kept(body)
+        assert code == 0 and "holds no P3 work" in out, (body, code, out)
+
+    for body, want in (
+        ("- ```\n  - #10\n  - #3\n  ```\n\n- #10", "- ```\n  - #10\n  - #3\n  ```\n"),
+        ("- ```\n  - #10\n- #12", "- ```\n  - #10"),
+        ("-     ```\n\n- #10", "-     ```\n"),
+    ):
+        hub = nested_tree(body, 10, 12)
+        code, out = run(hub, "--p3", "--apply")
+        assert code == 0 and hub.issues[("o/r", 1)]["body"] == want, (body, code, out, hub.issues[("o/r", 1)])
+
+
+def test_232_paired_indented_fences_and_nested_top_fences_stay_unchanged():
+    for body in (
+        "Example:\n\n    ```\n    - #10\n    - #3\n    ```",
+        "Example:\n\n\t```\n\t- #10\n\t- #3\n\t```",
+        "Example:\n\n    ```\n    > a quoted row\n    - #10\n    - #3\n    ```",
+        "Example:\n\n    ```\n    >>>\n    - #10\n    - #3\n    ```",
+        "Example:\n\n\t```\n\t> a quoted row\n\t- #10\n\t- #3\n\t```",
+        "> Example:\n>\n>     ```\n>     > a quoted row\n>     - #10\n>     - #3\n>     ```",
+        "```\n- Row format:\n    ```\n    #3\n    ```\n- #10\n- #3\n```",
+        "```\n- Row format:\n\t```\n\t#3\n\t```\n- #10\n- #3\n```",
+    ):
+        code, out = kept(body)
+        assert code == 0 and "holds no P3 work" in out, (body, code, out)
+
+
+def test_232_lone_indented_fences_stop_at_dedent_and_do_not_hide_rows():
+    for body, want in (
+        ("    ```\n\n- #10", "    ```\n"),
+        ("\t```\n\n- #10", "\t```\n"),
+        ("    ~~~\n\n- #10", "    ~~~\n"),
+        ("- a\n\npara\n\n    ```\n\n- #10", "- a\n\npara\n\n    ```\n"),
+        (">     ```\n>     > a quoted row\n>     - #3\n>     ```\n- #10",
+         ">     ```\n>     > a quoted row\n>     - #3\n>     ```"),
+    ):
+        hub = nested_tree(body, 10)
+        code, out = run(hub, "--p3", "--apply")
+        assert code == 0 and hub.issues[("o/r", 1)]["body"] == want, (body, code, out, hub.issues[("o/r", 1)])
+
+
+def test_232_lazy_continuation_preserves_list_context_for_fences():
+    for body in ("- a\nlazy\n\n    ```\n  - #10\n  - #3\n    ```",
+                 "- a\n  - b\n    - c\n    ```\n    - #10\n    - #3\n    ```"):
+        code, out = kept(body)
+        assert code == 0 and "holds no P3 work" in out, (body, code, out)
+
+    code, out = kept("- #10\nlazy\n  ```\n\t```\n  ```\n\t- #10")
+    assert code == 1 and "Edit it by hand: - #10" in out, (code, out)
+    assert "\t- #10" not in out, out
+
+
+def test_232_underscore_owner_refs_and_nested_link_brackets():
+    assert tracker_p3.refs("_o/r#10 waits_", "o/r") == [("o/r", 10)]
+    assert tracker_p3.refs("__o/r#10 waits__", "o/r") == [("o/r", 10)]
+    assert tracker_p3.refs("_o/_r#10 waits_", "o/r") == [("o/_r", 10)]
+    assert tracker_p3.refs("a_o/r#10", "o/r") == []
+    assert tracker_p3.refs("_r#10", "o/r") == [("o/_r", 10)]
+
+    for body in ("_o/r#10 waits_", "__o/r#10 waits__", "- _o/r#10 waits_",
+                 "[[a [b]] c](https://github.com/o/r/issues/10)",
+                 "[[a [b]] c](https://github.com/o/r/issues/10) later",
+                 "[[[deep]] text](https://github.com/o/r/issues/10)",
+                 r"[a \] b](https://github.com/o/r/issues/10)"):
+        code, out = kept(body)
+        assert code == 1 and f"Edit it by hand: {body}" in out, (body, code, out)
+
+    code, out = kept("[[a [b]] c](https://example.com) later #10")
+    assert code == 0 and "holds no P3 work" in out, (code, out)
+
+
+def test_232_thematic_breaks_end_tables():
+    for sep in ("***", "___", "_ _ _", "* * *", "---", "- - -"):
+        code, out = kept(f"Ticket | What\n--- | ---\n#3 | keep\n{sep}\n#10 | Issue 10")
+        assert code == 1 and "Edit it by hand: #10 | Issue 10" in out, (sep, code, out)
+
+        code, out = kept(f"Ticket | What\n--- | ---\n#3 | keep\n{sep}\nother | #10")
+        assert code == 0 and "holds no P3 work" in out, (sep, code, out)
 
 
 failed = []
