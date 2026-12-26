@@ -233,6 +233,7 @@ def test_232_lone_indented_fences_stop_at_dedent_and_do_not_hide_rows():
         ("- a\n\npara\n\n    ```\n\n- #10", "- a\n\npara\n\n    ```\n"),
         (">     ```\n>     > a quoted row\n>     - #3\n>     ```\n- #10",
          ">     ```\n>     > a quoted row\n>     - #3\n>     ```"),
+        ("text\n    ```\n\n- #10", "text\n    ```\n"),
     ):
         hub = nested_tree(body, 10)
         code, out = run(hub, "--p3", "--apply")
@@ -370,6 +371,19 @@ def test_232_r3_type7_tags_and_html_end_rules_end_list_context():
     ):
         code, out = kept(body)
         assert code == 0 and "holds no P3 work" in out, (body, code, out)
+
+
+def test_245_html_and_hand_protection_and_para_indented_fences():
+    for body, want, row, p3s in (
+        ("- #10\n|---|\n</sub>\n```\n- #11\n# h", "|---|\n</sub>\n```\n- #11\n# h", "- #11", (10, 11)),
+        ("| #15 |\n    ```\n    - #14", "    ```\n    - #14", "    - #14", (14, 15))):
+        code, out = run(hub := nested_tree(body, *p3s), "--p3", "--apply")
+        assert code == 1 and hub.issues[("o/r", 1)]["body"] == want and f"Edit it by hand: {row}" in out, (code, out)
+    for body, row in (("Example:\n    ```\n    - #10\n    - #3\n    ```", "    - #10"),
+                      ("Example:\n\t```\n\t- #10\n\t- #3\n\t```", "\t- #10"), ("text\n\t```\n\t- #10", "\t- #10"),
+                      ("text\n    ```\n    - #10", "    - #10"), ("text\n    ```\n\n    - #10", "    - #10")):
+        code, out = kept(body)
+        assert code == 1 and f"Edit it by hand: {row}" in out, (body, code, out)
 
 
 failed = []
