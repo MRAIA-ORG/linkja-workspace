@@ -242,3 +242,45 @@ def test_249_table_headers_under_setext_underlines_stay_uncut():
         hub = nested_tree(body, *p3s)
         code, out = run(hub, "--p3", "--apply")
         assert code == 0 and hub.issues[("o/r", 1)]["body"] == want, (body, code, out)
+
+
+# --- Issue #250: indented bullets after paragraphs and quoted lazy lines ---
+
+def test_250_indented_bullets_after_paragraphs_and_quoted_lazy_lines():
+    f = "```"
+    for body, row in (
+        ("text\n    - #10", "    - #10"),
+        ("text\n\t- #10", "\t- #10"),
+        ("text\n    1. #10", "    1. #10"),
+        ("text\n    | #10 |", "    | #10 |"),
+        (f"> text\n    {f}\n    - #10", "    - #10"),
+        (f"> - text\n    {f}\n    - #10", "    - #10"),
+        ("> text\n    - #10", "    - #10"),
+        ("> - text\n    - #10", "    - #10"),
+        ("- text\n      - #10", "      - #10"),
+        ("Example:\n\n    - #10", "    - #10"),
+        ("  - #10\n\t- #3", "  - #10"),
+    ):
+        code, out = kept(body)
+        assert code == 1 and f"Edit it by hand: {row}" in out, (body, code, out)
+
+    for body, want, row, p3s in (
+        ("text\n    - #10\n\n- #10", "text\n    - #10\n", "    - #10", (10,)),
+        ("| #15 |\n    - #14", "    - #14", "    - #14", (14, 15)),
+    ):
+        hub = nested_tree(body, *p3s)
+        code, out = run(hub, "--p3", "--apply")
+        assert code == 1 and hub.issues[("o/r", 1)]["body"] == want, (body, code, out)
+        assert "P3 read-back: 1 unlinked" in out and f"Edit it by hand: {row}" in out, (body, out)
+
+    for body, want, p3s in (
+        ("- text\n    - #10", "- text", (10,)),
+        ("- a\n\n| #15 |\n    - #14", "- a\n", (14, 15)),
+        ("  - #100\n\t- #101\n  - #102", "", (100, 101, 102)),
+    ):
+        hub = nested_tree(body, *p3s)
+        code, out = run(hub, "--p3", "--apply")
+        assert code == 0 and hub.issues[("o/r", 1)]["body"] == want, (body, code, out)
+
+    code, out = kept("text\n    see #10")
+    assert code == 0 and "holds no P3 work" in out, (code, out)

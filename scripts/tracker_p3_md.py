@@ -301,7 +301,7 @@ def body_structure(lines):
         if not text:
             prev_para = False
         elif col >= 4:
-            if not opened_new and line.lstrip().startswith("|"):
+            if not opened_new and ROW.match(line):
                 kinds[i] = "indented"
             prev_para = prev_para and not opened_new
         else:
@@ -316,17 +316,16 @@ def one_line_entry(lines, index, table=None):
     table = body_structure(lines)[0] if table is None else table
     kind = table.get(index)
     if kind in ("header", "hand", "html", "indented"):
-        return False  # headers, quoted/indented tables, indented piped rows, and HTML blocks stay uncut
+        return False  # headers, quoted/indented tables, indented rows, and HTML blocks stay uncut
     if kind == "data":
         return True
     if line.lstrip().startswith("|"):
         return not DELIMITER.match(following)  # standalone piped row, unless a header
-    item = ITEM.match(line)
-    if not item:
+    if not ITEM.match(line):
         return False
-    indent = len(item[1])
+    indent = indent_cols(line)
     later = next((x for x in lines[index + 1:] if x.strip()), "")
-    if len(later) - len(later.lstrip()) > indent:
+    if indent_cols(later) > indent:
         return False  # a continuation or a child item
     return (not following.strip() or bool(ITEM.match(following) or HEADING.match(following))
             or following.lstrip().startswith("|") or table.get(index + 1) == "header")
