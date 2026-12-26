@@ -38,6 +38,12 @@ HTML_RULES = (
         r"script|search|section|style|summary|table|tbody|td|textarea|tfoot|th|thead|"
         r"title|tr|track|ul)(?:[\s>]|/>|$)", re.I), "blank"),
 )
+HTML_TAG = re.compile(
+    r" {0,3}(?:<[A-Za-z][A-Za-z0-9-]*"
+    r"(?:[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*"
+    r"(?:[ \t]*=[ \t]*(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\"))?)*"
+    r"[ \t]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t]*>)[ \t]*$"
+)
 STATUS = ("open", "closed", "done", "todo", "p3")
 
 
@@ -112,11 +118,13 @@ def match_containers(line, containers):
     return kept, rest
 
 
-def html_block_end(line):
+def html_block_end(line, in_para=False):
     """Return closing rule for a CommonMark HTML block start line, or None."""
     for start_re, end_rule in HTML_RULES:
         if start_re.match(line):
             return end_rule
+    if not in_para and HTML_TAG.match(line):
+        return "blank"
     return None
 
 
@@ -197,6 +205,7 @@ def body_structure(lines):
                         continue
                 elif html_end.search(rest):
                     html_end = None
+                kinds[i] = "html"
                 in_table, prev_para, prev_header = False, False, None
                 continue
             html_end = None
@@ -204,7 +213,7 @@ def body_structure(lines):
         text, col = rest.strip(), indent_cols(rest)
         is_block_start = col < 4 and bool(
             THEMATIC.match(text) or HEADING.match(rest) or FENCE.match(rest)
-            or QUOTE_ONE.match(rest) or html_block_end(rest) is not None
+            or QUOTE_ONE.match(rest) or html_block_end(rest, False) is not None
             or list_marker_can_open(rest, False) is not None
         )
         lazy = len(kept) < len(containers) and prev_para and bool(text) and not is_block_start
@@ -235,8 +244,9 @@ def body_structure(lines):
             in_table, prev_para, prev_header = False, False, None
             continue
         if not lazy and col < 4:
-            end_rule = html_block_end(rest)
+            end_rule = html_block_end(rest, prev_para)
             if end_rule is not None:
+                kinds[i] = "html"
                 if end_rule == "blank" or not end_rule.search(rest):
                     html_end, html_containers = end_rule, list(containers)
                 in_table, prev_para, prev_header = False, False, None
@@ -291,8 +301,8 @@ def one_line_entry(lines, index, table=None):
     following = lines[index + 1] if index + 1 < len(lines) else ""
     table = body_structure(lines)[0] if table is None else table
     kind = table.get(index)
-    if kind in ("header", "hand"):
-        return False  # headers, quoted tables, and indented tables stay for hand edit
+    if kind in ("header", "hand", "html"):
+        return False  # headers, quoted/indented tables, and HTML blocks stay uncut
     if kind == "data":
         return True
     if line.lstrip().startswith("|"):

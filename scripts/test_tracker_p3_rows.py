@@ -341,6 +341,37 @@ def test_232_r2_wrapped_html_quote_tab_and_non_list_shapes_stay_unchanged():
         assert code == 0 and "holds no P3 work" in out, (body, code, out)
 
 
+# --- Loop 2 round 3 findings on HTML block rows and type-7 tags ---
+
+def test_232_r3_html_block_lines_stay_uncut_and_blank_line_ends_block():
+    f = "```"
+    rows = f"{f}\n- #10\n- #3\n{f}"
+    for body in (f"<details>\n\nx\n\n</details>\n{rows}", f"<details>\n{rows}\n</details>"):
+        code, out = kept(body)
+        assert code == 1 and "Edit it by hand: - #10" in out, (body, code, out)
+
+    hub = nested_tree("<details>\n\n- #10\n\n</details>", 10)
+    code, out = run(hub, "--p3", "--apply")
+    assert code == 0 and hub.issues[("o/r", 1)]["body"] == "<details>\n\n\n</details>", (
+        code, out, hub.issues[("o/r", 1)])
+
+
+def test_232_r3_type7_tags_and_html_end_rules_end_list_context():
+    f = "```"
+    item_end = f"\ntext\n  {f}\n- #10\n- #3\n  {f}"
+    for body in (
+        "- a\n\n  <br>" + item_end,
+        '- a\n\n  <img src="x.png">' + item_end,
+        "- a\n\n  </span>" + item_end,
+        f"<pre>\n- a\n</pre>\n\n  {f}\n- #10\n- #3\n  {f}",
+        f"<?\n- a\n?>\n\n  {f}\n- #10\n- #3\n  {f}",
+        f"<!X\n- a\n>\n\n  {f}\n- #10\n- #3\n  {f}",
+        f"<![CDATA[\n- a\n]]>\n\n  {f}\n- #10\n- #3\n  {f}",
+    ):
+        code, out = kept(body)
+        assert code == 0 and "holds no P3 work" in out, (body, code, out)
+
+
 failed = []
 for name, test in list(globals().items()):
     if name.startswith("test_"):
