@@ -15,7 +15,6 @@ REF = re.compile(
     rf"|(?<![\w&/#.-])_{{0,3}}(?:#|[Gg][Hh]-)(\d+){END}"  # #N and GH-N
 )
 ROW = re.compile(r"\s*(?:\||[-*+]\s|\d+[.)]\s)")
-QUOTE = re.compile(r"(?:\s*>)+")
 QUOTE_ONE = re.compile(r" {0,3}>")
 FENCE = re.compile(r"\s*(?:(`{3,})[^`]*|(~{3,}).*)$")  # an opening fence
 ITEM = re.compile(r"(\s*)(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?")  # list marker, checkbox
@@ -23,6 +22,15 @@ LIST_MARKER = re.compile(r"[ \t]*(?:[-*+]|\d+[.)])([ \t]+|$)")
 HEADING = re.compile(r"\s*#{1,6}\s")
 DELIMITER = re.compile(r"\s*\|?[\s:|-]*-[\s:|-]*$")  # under a table header
 THEMATIC = re.compile(r"(?:\*(?:\s*\*){2,}|-(?:\s*-){2,}|_(?:\s*_){2,})$")
+SETEXT = re.compile(r" {0,3}(?:=+|-+)\s*$")
+HTML_BLOCK = re.compile(
+    r" {0,3}<(?:!--|\?|!\[CDATA\[|![A-Za-z]|/?(?:address|article|aside|base|basefont|"
+    r"blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|"
+    r"fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|"
+    r"iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|"
+    r"pre|script|search|section|style|summary|table|tbody|td|textarea|tfoot|th|thead|"
+    r"title|tr|track|ul)(?:[\s>]|/>|$))", re.IGNORECASE
+)
 STATUS = ("open", "closed", "done", "todo", "p3")
 
 
@@ -43,32 +51,70 @@ def refs(line, repo):
     return list(dict.fromkeys(found))
 
 
+def strip_quote(line):
+    """Strip one leading blockquote marker (0-3 spaces + '>'), or return None."""
+    match = QUOTE_ONE.match(line)
+    if not match:
+        return None
+    rest = line[match.end():]
+    if rest.startswith(" "):
+        return rest[1:]
+    if rest.startswith("\t"):
+        col = match.end()
+        return " " * (4 - (col % 4) - 1) + rest[1:]
+    return rest
+
+
 def unquote(line):
     """Return (quote_depth, inner_text) after leading blockquote markers."""
-    match = QUOTE.match(line)
-    if not match:
-        return 0, line
-    inner = line[match.end():]
-    return match[0].count(">"), inner[1:] if inner.startswith(" ") else inner
-
-
-def unquote_n(line, count):
-    """Strip count leading quote markers (0-3 spaces each), or return None."""
-    rest = line
-    for _ in range(count):
-        match = QUOTE_ONE.match(rest)
-        if not match:
-            return None
-        rest = rest[match.end():]
-        if rest.startswith(" "):
-            rest = rest[1:]
-    return rest
+    depth, rest = 0, line
+    while (nxt := strip_quote(rest)) is not None:
+        depth, rest = depth + 1, nxt
+    return depth, rest
 
 
 def indent_cols(line):
     """Leading spaces and tabs in columns (4-column tab stops)."""
     expanded = line.expandtabs(4)
     return len(expanded) - len(expanded.lstrip(" "))
+
+
+def strip_cols(line, count):
+    """Strip count leading columns (4-column tab stops), or return None."""
+    col = 0
+    for i, ch in enumerate(line):
+        if col >= count:
+            return " " * (col - count) + line[i:]
+        if ch == " ":
+            col += 1
+        elif ch == "\t":
+            col += 4 - (col % 4)
+        else:
+            return None
+    return " " * (col - count) if col >= count else None
+
+
+def match_containers(line, containers):
+    """Match active quote and list containers in order; return (kept, rest)."""
+    kept, rest = [], line
+    for kind, width, empty in containers:
+        if kind == "quote":
+            nxt = strip_quote(rest)
+            if nxt is None:
+                return kept, rest
+            kept.append((kind, 0, False))
+            rest = nxt
+        elif not rest.strip():
+            if empty:
+                return kept, rest  # a blank line ends an empty list item
+            kept.append((kind, width, False))
+        else:
+            nxt = strip_cols(rest, width)
+            if nxt is None:
+                return kept, rest
+            kept.append((kind, width, False))
+            rest = nxt
+    return kept, rest
 
 
 def link_start(text):
@@ -100,90 +146,111 @@ def is_table_delimiter(header, following):
 def body_structure(lines):
     """Return (table_kinds, fenced_indices), honoring quoted/list fences and tables."""
     kinds, fenced = {}, set()
-    fence, fence_depth, fence_col, list_cols = "", 0, 0, []
-    in_indented_code, indented_base, indented_quote_depth = False, 0, 0
-    in_table, table_depth, table_hand = False, 0, False
-    prev_para_depth = None
+    containers = []
+    fence, fence_containers = "", []
+    in_indented_code, indented_containers = False, []
+    in_table, table_containers, table_hand, prev_header = False, [], False, None
+    prev_para, in_html_comment = False, False
     for i, line in enumerate(lines):
         if in_indented_code:
-            rest_ind = unquote_n(line, indented_quote_depth)
-            if rest_ind is not None and (not rest_ind.strip()
-                                         or indent_cols(rest_ind) - indented_base >= 4):
+            kept, rest = match_containers(line, indented_containers)
+            if len(kept) == len(indented_containers) and (not rest.strip() or indent_cols(rest) >= 4):
                 fenced.add(i)
-                in_table, prev_para_depth = False, None
+                in_table, prev_para, in_html_comment, prev_header = False, False, False, None
                 continue
             in_indented_code = False
         if fence:
-            rest_f = unquote_n(line, fence_depth)
-            if rest_f is not None:
-                f_text, f_col = rest_f.strip(), indent_cols(rest_f)
-                if not f_text or f_col >= fence_col:
-                    fenced.add(i)
-                    in_table, prev_para_depth = False, None
-                    if (f_col - fence_col < 4
-                            and f_text.startswith(fence) and not f_text.strip(fence[0])):
-                        fence = ""
-                    continue
+            kept, rest = match_containers(line, fence_containers)
+            if len(kept) == len(fence_containers):
+                fenced.add(i)
+                in_table, prev_para, in_html_comment, prev_header = False, False, False, None
+                f_text, f_col = rest.strip(), indent_cols(rest)
+                if f_col < 4 and f_text.startswith(fence) and not f_text.strip(fence[0]):
+                    fence = ""
+                continue
             fence = ""  # blockquote or list item ended, closing its fence
-        depth, inner = unquote(line)
-        text, col = inner.strip(), indent_cols(inner)
-        target_base = next((c for d, c in reversed(list_cols) if d == depth and c <= col), 0)
-        lazy = (prev_para_depth == depth and bool(text)
-                and not (col - target_base < 4
-                         and (THEMATIC.match(text) or HEADING.match(inner)
-                              or LIST_MARKER.match(inner) or FENCE.match(inner))))
-        while list_cols and (list_cols[-1][0] > depth
-                             or (text and not lazy and list_cols[-1][0] == depth
-                                 and col < list_cols[-1][1])):
-            list_cols.pop()
-        base = list_cols[-1][1] if list_cols and list_cols[-1][0] == depth else 0
-        thematic = col - base < 4 and bool(THEMATIC.match(text))
-        rest, rest_col = inner, col
-        while not thematic and rest_col - base < 4:
-            marker = LIST_MARKER.match(rest)
-            if not marker:
-                break
-            prefix = len(rest[:marker.start(1)].expandtabs(4))
-            end = len(rest[:marker.end()].expandtabs(4))
-            base = end if 1 <= end - prefix <= 4 else prefix + 1
-            list_cols.append((depth, base))
-            rest = " " * end + rest[marker.end():]
-            rest_col = indent_cols(rest)
-            thematic = rest_col - base < 4 and bool(THEMATIC.match(rest.strip()))
+        kept, rest = match_containers(line, containers)
+        text, col = rest.strip(), indent_cols(rest)
+        if len(kept) < len(containers):
+            in_html_comment = False
+        is_block_start = col < 4 and bool(
+            THEMATIC.match(text) or HEADING.match(rest) or LIST_MARKER.match(rest)
+            or FENCE.match(rest) or QUOTE_ONE.match(rest) or HTML_BLOCK.match(rest)
+            or (prev_para and SETEXT.match(rest))
+        )
+        lazy = (len(kept) < len(containers) and prev_para and bool(text)
+                and all(k == "list" for k, _, _ in containers[len(kept):])
+                and not is_block_start)
+        if lazy:
+            containers = [(k, w, False) for k, w, _ in containers]
+        else:
+            containers = kept
+            while rest.strip() and indent_cols(rest) < 4:
+                if THEMATIC.match(rest.strip()):
+                    break
+                nxt = strip_quote(rest)
+                if nxt is not None:
+                    containers.append(("quote", 0, False))
+                    rest = nxt
+                    continue
+                marker = LIST_MARKER.match(rest)
+                if not marker:
+                    break
+                prefix = len(rest[:marker.start(1)].expandtabs(4))
+                end = len(rest[:marker.end()].expandtabs(4))
+                width = end if 1 <= end - prefix <= 4 else prefix + 1
+                tail = " " * (end - width) + rest[marker.end():]
+                containers.append(("list", width, not tail.strip()))
+                rest = tail
+        text, col = rest.strip(), indent_cols(rest)
+        thematic = col < 4 and bool(THEMATIC.match(text))
         opening = FENCE.match(rest)
         if opening:
-            in_table, prev_para_depth = False, None
-            if rest_col - base < 4:
-                fence, fence_depth, fence_col = opening[1] or opening[2], depth, base
+            in_table, prev_para, in_html_comment, prev_header = False, False, False, None
+            if col < 4:
+                fence, fence_containers = opening[1] or opening[2], list(containers)
             else:
-                in_indented_code, indented_base, indented_quote_depth = True, base, depth
+                in_indented_code, indented_containers = True, list(containers)
             fenced.add(i)
             continue
+        has_quote = any(k == "quote" for k, _, _ in containers)
+        table_key = [(k, w) for k, w, _ in containers]
         if in_table:
-            if (depth == table_depth and text and not thematic and not HEADING.match(inner)
-                    and not ITEM.match(inner)
-                    and ("|" in inner or not DELIMITER.match(inner))):
-                if "|" in inner:
-                    kinds[i] = "hand" if table_hand or col >= 4 else "data"
-                prev_para_depth = None
+            if (table_key == table_containers and text and not thematic
+                    and not HEADING.match(rest) and not ITEM.match(rest)
+                    and ("|" in rest or not DELIMITER.match(rest))):
+                if "|" in rest:
+                    kinds[i] = "hand" if table_hand or indent_cols(line) >= 4 else "data"
+                prev_para, prev_header = False, None
                 continue
             in_table = False
-        if i + 1 < len(lines) and "|" in inner:
-            next_depth, next_inner = unquote(lines[i + 1])
-            if (next_depth == depth and not HEADING.match(inner) and not ITEM.match(inner)
-                    and not DELIMITER.match(inner) and is_table_delimiter(inner, next_inner)):
-                kinds[i] = "hand" if depth or col >= 4 else "header"
-                prev_para_depth = None
+        if i + 1 < len(lines) and "|" in rest:
+            next_kept, next_rest = match_containers(lines[i + 1], containers)
+            if (len(next_kept) == len(containers) and not HEADING.match(rest)
+                    and not ITEM.match(rest) and not DELIMITER.match(rest)
+                    and is_table_delimiter(rest, next_rest)):
+                kinds[i] = "hand" if has_quote or indent_cols(line) >= 4 else "header"
+                prev_para, prev_header = False, (table_key, rest)
                 continue
-        if i > 0 and kinds.get(i - 1) in ("header", "hand") and DELIMITER.match(inner):
-            prev_depth, prev_inner = unquote(lines[i - 1])
-            if prev_depth == depth and is_table_delimiter(prev_inner, inner):
-                in_table, table_depth = True, depth
-                table_hand = kinds[i - 1] == "hand"
-                prev_para_depth = None
-                continue
-        prev_para_depth = (depth if rest.strip() and not thematic and not HEADING.match(inner)
-                           else None)
+        if (prev_header and prev_header[0] == table_key and DELIMITER.match(rest)
+                and is_table_delimiter(prev_header[1], rest)):
+            in_table, table_containers = True, table_key
+            table_hand = kinds[i - 1] == "hand"
+            prev_para, prev_header = False, None
+            continue
+        prev_header = None
+        if in_html_comment:
+            if "-->" in rest:
+                in_html_comment = False
+            prev_para = False
+        elif col < 4 and HTML_BLOCK.match(rest):
+            if rest.lstrip().startswith("<!--") and "-->" not in rest:
+                in_html_comment = True
+            prev_para = False
+        elif prev_para and col < 4 and SETEXT.match(rest):
+            prev_para = False
+        else:
+            prev_para = bool(text) and col < 4 and not thematic and not HEADING.match(rest)
     return kinds, fenced
 
 

@@ -278,6 +278,46 @@ def test_232_thematic_breaks_end_tables():
         assert code == 0 and "holds no P3 work" in out, (sep, code, out)
 
 
+# --- Loop 2 round 1 findings on container boundaries ---
+
+def test_232_r1_quote_line_ends_outer_list():
+    code, out = kept("- a\n\n> note\n\n  ```\n- #10\n- #3\n  ```")
+    assert code == 0 and "holds no P3 work" in out, (code, out)
+
+    hub = nested_tree("- a\n\n> note\n\n  ```\nx\n```\n\n- #10", 10)
+    code, out = run(hub, "--p3", "--apply")
+    assert code == 0 and hub.issues[("o/r", 1)]["body"] == "- a\n\n> note\n\n  ```\nx\n```\n", (
+        code, out, hub.issues[("o/r", 1)])
+
+
+def test_232_r1_non_paragraph_lines_do_not_allow_lazy_continuation():
+    for body in (
+        "- a\n\n      code\ntext\n  ```\n- #10\n- #3\n  ```",
+        "- a\n  <!-- n -->\ntext\n  ```\n- #10\n- #3\n  ```",
+        "- a\n  <!--\n  multi\n  -->\ntext\n  ```\n- #10\n- #3\n  ```",
+        "- a\n  b\n  ===\ntext\n  ```\n- #10\n- #3\n  ```",
+    ):
+        code, out = kept(body)
+        assert code == 0 and "holds no P3 work" in out, (body, code, out)
+
+
+def test_232_r1_bare_list_marker_ends_at_blank_line():
+    for marker in ("-", "*", "+", "1."):
+        code, out = kept(f"{marker}\n\n  ```\n- #10\n- #3\n  ```")
+        assert code == 0 and "holds no P3 work" in out, (marker, code, out)
+
+
+def test_232_r1_consistent_quote_rule_for_indented_quoted_fences():
+    for body in ("    > ```\n    > ```\n> - #10", "\t> ```\n\t> ```\n> - #10"):
+        code, out = kept(body)
+        assert code == 1 and "Edit it by hand: > - #10" in out, (body, code, out)
+
+    for body in ("1. a\n\n    > ```\n    > - #10\n    > ```",
+                 "1. a\n\n\t> ```\n\t> - #10\n\t> ```"):
+        code, out = kept(body)
+        assert code == 0 and "holds no P3 work" in out, (body, code, out)
+
+
 failed = []
 for name, test in list(globals().items()):
     if name.startswith("test_"):
