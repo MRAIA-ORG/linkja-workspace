@@ -23,6 +23,8 @@ expected="$(dirname "$here")/tests/golden-matching"
 # Every match rule that linkja-matching has (GlobalMatchSqlite.matchRule).
 match_rules=${GOLDEN_RULES:-0,1,2,3,4,5,6,7,8,9,10,11,12}
 fail() { echo "FAIL: $*"; exit 1; }
+# shellcheck source=scripts/golden-maven.sh
+. "$here/golden-maven.sh"
 if [ "${GOLDEN_UPDATE:-}" = 1 ] && [ -n "${GOLDEN_RULES:-}" ]; then
   fail "GOLDEN_UPDATE=1 with GOLDEN_RULES would write expected files for fewer rules"
 fi
@@ -48,7 +50,7 @@ mkdir "$work/$repo"
 git -C "$parent/$repo" archive -o "$work/$repo.tar" HEAD || fail "git archive of $parent/$repo failed"
 tar -xf "$work/$repo.tar" -C "$work/$repo"
 echo "$repo: $(git -C "$parent/$repo" rev-parse --short HEAD)"
-(cd "$work/$repo" && mvn -B -q package -DskipTests)
+mvn_package "$work/$repo"
 matching_jar=$(echo "$work"/$repo/target/*-jar-with-dependencies.jar)
 
 run="$work/run"
