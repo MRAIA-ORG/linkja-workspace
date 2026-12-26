@@ -5,7 +5,8 @@
 # --apply unlinks P3 work from the tracker tree: a tracker never holds P3.
 # The job fails while a P3 row is left for a hand edit.
 # The logic: scripts/tracker_sync.py. The P3 cases are in
-# scripts/test_tracker_p3.py. The label -> layer map: .github/tracker-layers.yml.
+# scripts/test_tracker_p3.py and scripts/test_tracker_p3_rows.py.
+# The label -> layer map: .github/tracker-layers.yml.
 name: tracker
 
 on:
