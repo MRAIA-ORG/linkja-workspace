@@ -209,3 +209,36 @@ def test_245_html_and_hand_protection_and_para_indented_fences():
                       ("text\n    ```\n    - #10", "    - #10"), ("text\n    ```\n\n    - #10", "    - #10")):
         code, out = kept(body)
         assert code == 1 and f"Edit it by hand: {row}" in out, (body, code, out)
+
+
+# --- Issue #249: table headers under setext heading underlines ---
+
+def test_249_table_headers_under_setext_underlines_stay_uncut():
+    for sep in ("---", "--", "-", "- - -"):
+        body = f"- #10\n| Ticket |\n{sep}\n| #15 |\n|---|"
+        hub = nested_tree(body, 10, 15)
+        code, out = run(hub, "--p3", "--apply")
+        assert code == 1 and hub.issues[("o/r", 1)]["body"] == f"| Ticket |\n{sep}\n| #15 |\n|---|", (sep, code, out)
+        assert "Edit it by hand: | #15 |" in out, (sep, out)
+
+    for sep in ("---", "--", "- - -"):
+        code, out = kept(f"| Ticket |\n{sep}\n    | #15 |", 15)
+        assert code == 1 and "Edit it by hand:     | #15 |" in out, (sep, code, out)
+
+    for body in ("| Ticket |\n---\n| #15 |\n|---|", "> | Ticket |\n| #15 |\n> ---"):
+        code, out = kept(body, 15)
+        assert code == 1 and "Edit it by hand: | #15 |" in out, (body, code, out)
+
+    hub = nested_tree("| #15 |\n    | #14 |", 14, 15)
+    code, out = run(hub, "--p3", "--apply")
+    assert code == 1 and hub.issues[("o/r", 1)]["body"] == "    | #14 |" and "Edit it by hand:     | #14 |" in out, (code, out)
+
+    for body, want, p3s in (
+        ("| Ticket |\n|---|\n| #15 |", "| Ticket |\n|---|", (15,)),
+        ("Ticket | What\n---|---\n#15 | Issue 15", "Ticket | What\n---|---", (15,)),
+        ("| a |\n|---|\n- #10\n| #15 |\n  |---|", "| a |\n|---|\n  |---|", (10, 15)),
+        ("- a\n\n| #15 |\n    | #14 |", "- a\n", (14, 15)),
+    ):
+        hub = nested_tree(body, *p3s)
+        code, out = run(hub, "--p3", "--apply")
+        assert code == 0 and hub.issues[("o/r", 1)]["body"] == want, (body, code, out)

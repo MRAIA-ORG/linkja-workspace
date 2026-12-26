@@ -165,7 +165,9 @@ def is_table_delimiter(header, following):
     """True when following is a table delimiter row for header."""
     if not DELIMITER.match(following):
         return False
-    return header.lstrip().startswith("|") or "|" in following
+    if "|" in following:
+        return True
+    return header.lstrip().startswith("|") and ":" in following and bool(re.match(r" {0,3}:?-+:?\s*$", following))
 
 
 def body_structure(lines):
@@ -293,10 +295,14 @@ def body_structure(lines):
             table_hand = kinds[i - 1] == "hand"
             prev_para, prev_header = False, None
             continue
+        if lazy and has_quote and line.lstrip().startswith("|"):
+            kinds[i] = "hand"
         prev_header = None
         if not text:
             prev_para = False
         elif col >= 4:
+            if not opened_new and line.lstrip().startswith("|"):
+                kinds[i] = "indented"
             prev_para = prev_para and not opened_new
         else:
             prev_para = not thematic and not HEADING.match(rest)
@@ -309,8 +315,8 @@ def one_line_entry(lines, index, table=None):
     following = lines[index + 1] if index + 1 < len(lines) else ""
     table = body_structure(lines)[0] if table is None else table
     kind = table.get(index)
-    if kind in ("header", "hand", "html"):
-        return False  # headers, quoted/indented tables, and HTML blocks stay uncut
+    if kind in ("header", "hand", "html", "indented"):
+        return False  # headers, quoted/indented tables, indented piped rows, and HTML blocks stay uncut
     if kind == "data":
         return True
     if line.lstrip().startswith("|"):
