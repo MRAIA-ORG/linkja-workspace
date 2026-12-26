@@ -91,7 +91,9 @@ matching --report All
 # The report name holds the time of the run, so look it up by its fixed start.
 set -- "$run"/data/output/report1-All-*.txt
 [ $# -eq 1 ] && [ -f "$1" ] || fail "expected one report, found: $*"
-[ -s "$1" ] || fail "linkja-matching wrote an empty report"
+# Require at least one non-empty data row after the header line.
+awk 'NR > 1 && /[^ \t\r]/ { found = 1; exit } END { exit !found }' "$1" \
+  || fail "linkja-matching wrote a report with no data rows"
 cp "$1" "$work/report.txt"
 # The match count of each match rule, from the console lines. They hold no time or path.
 counts='Match Rule [0-9]+ .*(matches found|patient matches)'
