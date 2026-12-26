@@ -87,11 +87,13 @@ Undo:
 4. Remove an added slice: label with:
    gh issue edit N --remove-label <label>
 5. To undo a tracker body write, read the GitHub issue edit history. Put back
-   the lost text without overwriting later hand edits.
-6. To get back a cut body row, first remove the P3 label from the issue that
-   the row names. Then read the edit history of that issue body and add back
-   only the lost line. Keep later hand edits. An unlinked P3 issue stays
-   unlinked while it has the P3 label.
+   the lost text without overwriting later hand edits. For a cut row, do
+   step 6.
+6. To get back a cut body row, first remove the P3 label from each P3 issue
+   that the row names. Then read the edit history of the body that held the
+   row (the job log says `body row in #N`), and add back only the lost line
+   there. Keep later hand edits. An unlinked P3 issue stays unlinked while it
+   has the P3 label.
 """
 import argparse
 import json
@@ -269,9 +271,9 @@ def main():
     parser.add_argument(
         "--migrate", action="store_true",
         help="make missing layer issues, add --label labels to named issues, and write "
-             "moves, layer states, and the tracker body unless --dry-run is set. A map "
-             "with body: none stops the tracker body rewrite only, while --apply still "
-             "cuts P3 rows.")
+             "those changes, moves, layer states, and the tracker body unless --dry-run "
+             "is set. A map with body: none stops the tracker body rewrite only, while "
+             "--apply still cuts P3 rows.")
     parser.add_argument("--order", action="store_true",
                         help="print the open tickets in start order, and write nothing")
     parser.add_argument("--counts", action="store_true",
