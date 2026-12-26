@@ -68,7 +68,9 @@ The repo list is in `scripts/repos.txt`. To check the script itself, run the com
 linkja-workspace/scripts/test-clone-all.sh
 ```
 
-The `linux` job in `.github/workflows/ci.yml` runs this test on each push and pull request to `master`. To review a change to these scripts, read the result of that job.
+`scripts/test-clone-all-reject-old-org.sh` runs `test-clone-all.sh` offline with the old `linkja` organization as default and local stand-in repos. It passes only when `test-clone-all.sh` stops with `cannot mirror linkja-workspace`.
+
+The `linux` job in `.github/workflows/ci.yml` runs both clone tests on each push and pull request to `master`. To review a change to these scripts, read the result of that job.
 
 A check that cannot fail is worth nothing. The mutation gate that proved this by script is retired, so round 1 of a review still asks, for each self-check, whether it can fail.
 

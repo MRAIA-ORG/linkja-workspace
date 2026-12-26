@@ -24,6 +24,8 @@ jobs:
         run: |
           [ ! -L CLAUDE.md ] && [ ! -L AGENTS.md ] || { echo "CLAUDE.md and AGENTS.md must be plain files"; exit 1; }
           cmp -s CLAUDE.md AGENTS.md || { echo "AGENTS.md differs from CLAUDE.md: run cp CLAUDE.md AGENTS.md"; exit 1; }
+      - name: Clone test rejects old org default
+        run: scripts/test-clone-all-reject-old-org.sh
       - name: Clone test
         run: scripts/test-clone-all.sh
       - name: Tracker test (no P3 work under a tracker)
