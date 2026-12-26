@@ -28,25 +28,39 @@ class FakeGitHub:
     """Issues and sub-issue links in memory, answering the calls the scripts make."""
 
     def __init__(self):
-        self.issues, self.subs, self.writes = {}, {}, []
-        self.stuck, self.broken = False, set()
+        self.issues, self.subs, self.writes, self.issue_reads = {}, {}, [], []
+        self.stuck, self.broken, self.gone = False, set(), set()
 
-    def add(self, number, *labels, parent=None, repo="o/r", title=None, body="", state="open"):
+    def add(self, number, *labels, parent=None, parent_repo="o/r", repo="o/r",
+            title=None, body="", state="open"):
+        issue_id = 9000 + number if repo == "o/r" else 100000 + len(self.issues)
         self.issues[(repo, number)] = {
-            "number": number, "id": 9000 + number, "state": state, "body": body,
+            "number": number, "id": issue_id, "state": state, "body": body,
             "title": title or f"Issue {number}", "labels": list(labels)}
         if parent:
-            self.subs.setdefault(("o/r", parent), []).append((repo, number))
+            parent_key = parent if isinstance(parent, tuple) else (parent_repo, parent)
+            self.subs.setdefault(parent_key, []).append((repo, number))
 
-    def node(self, key):
-        return {**self.issues[key], "repository_url": f"https://api.github.com/repos/{key[0]}",
-                "pull_request": False, "subs": len(self.subs.get(key, []))}
+    def parent_url(self, key):
+        for parent, kids in self.subs.items():
+            if key in kids:
+                return f"https://api.github.com/repos/{parent[0]}/issues/{parent[1]}"
+        return None
+
+    def node(self, key, include_parent=True):
+        out = {**self.issues[key], "repository_url": f"https://api.github.com/repos/{key[0]}",
+               "pull_request": False, "subs": len(self.subs.get(key, []))}
+        if include_parent:
+            out["parent_issue_url"] = self.parent_url(key)
+        return out
 
     def kids(self, number, repo="o/r"):
         return [n for _, n in self.subs.get((repo, number), [])]
 
     def __call__(self, *args):
         method = args[args.index("-X") + 1] if "-X" in args else "GET"
+        jq_expr = args[args.index("--jq") + 1] if "--jq" in args else None
+        include_parent = jq_expr is None or "parent_issue_url" in jq_expr
         path = next(a for a in args if a.startswith("repos/"))
         fields = dict(a.split("=", 1) for flag, a in zip(args, args[1:]) if flag in ("-f", "-F"))
         parts = path.split("?")[0].split("/")
@@ -55,16 +69,20 @@ class FakeGitHub:
             self.writes.append((method, "/".join(rest), fields))
         if rest == ["issues"] and method == "GET":
             wanted = path.split("labels=")[1].split("&")[0] if "labels=" in path else None
-            return "\n".join(json.dumps(self.node(k)) for k, v in self.issues.items()
+            return "\n".join(json.dumps(self.node(k, include_parent)) for k, v in self.issues.items()
                              if k[0] == repo and (wanted is None or wanted in v["labels"])
                              and ("state=open" not in path or v["state"] == "open"))
         key = (repo, int(rest[1]))
+        if method == "GET" and len(rest) == 2 and rest[0] == "issues":
+            self.issue_reads.append(key)
         if key in self.broken:
             raise RuntimeError("gh: Server Error (HTTP 502)")
+        if key in self.gone:
+            raise RuntimeError("gh: Gone (HTTP 410)")
         if key not in self.issues:
             raise RuntimeError("gh: Not Found (HTTP 404)")
         if rest[2:] == ["sub_issues"] and method == "GET":
-            return "\n".join(json.dumps(self.node(k)) for k in self.subs.get(key, []))
+            return "\n".join(json.dumps(self.node(k, include_parent)) for k in self.subs.get(key, []))
         if rest[2:] == ["sub_issues"]:
             child = next(k for k, v in self.issues.items() if v["id"] == int(fields["sub_issue_id"]))
             for kids in self.subs.values():

@@ -10,6 +10,14 @@ import tracker_p3
 import tracker_progress
 
 SLICE = "slice:"
+PARENT_URL = re.compile(r"/repos/([^/]+/[^/]+)/issues/(\d+)$")
+
+
+def parent_key(item):
+    """Return (repo, number) from parent_issue_url, or None when absent."""
+    url = item.get("parent_issue_url") or ""
+    match = PARENT_URL.search(url)
+    return (match[1], int(match[2])) if match else None
 
 
 def slices_of(labels):
@@ -68,15 +76,23 @@ def add_call(parent, issue_id):
 
 
 def sync_plan(issues, children, layers, layer_states, tracker, config,
-              exempt=(), other_slices=()):
+              exempt=(), other_slices=(), repo="", parent_lookup=None):
     """Return (API calls, warning lines) that put the tracker in order.
 
-    issues: every issue with a slice: label (number, id, state, title, labels).
+    issues: every issue with a slice: label (number, id, state, title, labels,
+    optional parent_issue_url).
     children: {layer or tracker number: [its sub-issues]}.
     layers: {slice label: layer number}. layer_states: {layer number: state}.
+    repo: owner/repo for matching loaded issues against parent_issue_url.
+    parent_lookup: optional (parent_repo, parent_num) -> issue dict or None.
     """
     calls, warnings = [], []
     parent_of = {kid["number"]: p for p, kids in children.items() for kid in kids}
+    parent_cache = {}
+    for item in issues:
+        item_repo = tracker_p3.repo_of(item, repo)
+        if item_repo:
+            parent_cache[(item_repo.lower(), item["number"])] = item
     members = {layer: {kid["number"]: kid["state"] for kid in children[layer]
                        if not tracker_progress.exempt_labels(kid.get("labels", ()), exempt)
                        and not tracker_p3.is_p3(kid)}
@@ -88,6 +104,28 @@ def sync_plan(issues, children, layers, layer_states, tracker, config,
         members.get(parent_of.get(item["number"]), {}).pop(item["number"], None)
         if target in members:
             members[target][item["number"]] = item["state"]
+
+    def parent_block(item, target):
+        url = item.get("parent_issue_url") or ""
+        if not url:
+            return ""
+        ref = parent_key(item)
+        if not ref:
+            return (f"#{item['number']} skipped: could not read parent {url} "
+                    f"(not moved to #{target}).")
+        parent_repo, parent_num = ref
+        key = (parent_repo.lower(), parent_num)
+        if key not in parent_cache:
+            parent_cache[key] = parent_lookup(parent_repo, parent_num) if parent_lookup else None
+        parent = parent_cache[key]
+        name = (f"#{parent_num}" if not repo or parent_repo.lower() == repo.lower()
+                else f"{parent_repo}#{parent_num}")
+        if parent is None:
+            return (f"#{item['number']} skipped: could not read parent {name} "
+                    f"(not moved to #{target}).")
+        if tracker_p3.is_p3(parent):
+            return f"#{item['number']} kept under P3 parent {name} (not moved to #{target})."
+        return ""
 
     for item in issues:
         number = item["number"]
@@ -110,7 +148,12 @@ def sync_plan(issues, children, layers, layer_states, tracker, config,
         elif slices[0] not in layers:
             warnings.append(f"#{number} skipped: #{tracker} has no layer for {slices[0]}.")
         elif parent_of.get(number) != layers[slices[0]]:
-            move(item, layers[slices[0]])
+            target = layers[slices[0]]
+            blocked = "" if number in parent_of else parent_block(item, target)
+            if blocked:
+                warnings.append(blocked)
+            else:
+                move(item, target)
 
     def unmapped(kid):  # issues are fetched by the labels of the map, so a kid can hold another
         names = slices_of(kid["labels"])

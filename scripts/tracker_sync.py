@@ -13,6 +13,8 @@ that GitHub drops costs nothing: the next run fixes it.
 events: opened, labeled, unlabeled, closed and reopened. Each run:
 
   - moves each issue with one slice: label under its layer,
+  - keeps a direct child of a P3 parent with that parent, and keeps a child
+    in place with a warning when its parent returns HTTP 404 or 410,
   - moves an issue with no slice: label out of its layer, back under the tracker,
   - skips an issue with two or more slice: labels, with a warning line,
   - closes each layer whose issues are all closed, and reopens it if not. A
@@ -44,10 +46,11 @@ list has a line, so a CI step or a weekly check fails on it.
 
 Stdlib and the gh CLI only. A copy of skills/goal-tracker/ of yw-workflow
 (723f1d9), changed here since: P3 is checked after the moves, rows are cut
-more narrowly, an empty layer stays open, map parsing lives in
-tracker_config.py, and pure sync planning lives in tracker_plan.py.
-test_tracker_p3.py, test_tracker_p3_rows.py, and test_tracker_sync_flags.py
-beside this file check the P3 rules, write flags, and migrate exit codes.
+more narrowly, an empty layer stays open, children of a P3 parent stay under
+that parent, map parsing lives in tracker_config.py, and pure sync planning
+lives in tracker_plan.py. test_tracker_p3.py, test_tracker_p3_rows.py,
+test_tracker_sync_flags.py, and test_tracker_p3_parent.py beside this file
+check the P3 rules, write flags, migrate exit codes, and P3-parent handling.
 The upstream sync test, test_tracker_sync.py, stays in the skill.
 Run it from the repo root, so the default map file path resolves.
 
@@ -144,7 +147,8 @@ def run(repo, call, dry_run, note=""):
     return json.loads(gh(*args) or "{}")
 
 
-ROW = ".[] | select(.pull_request == null) | {number, id, state, title, labels: [.labels[].name]}"
+ROW = (".[] | select(.pull_request == null) | "
+       "{number, id, state, title, labels: [.labels[].name], parent_issue_url}")
 
 
 def rows(path):
@@ -186,7 +190,10 @@ def sync(repo, config, tracker, layers, tracker_kids, issues, dry_run,
     children = {layer: children_of(repo, layer) for layer in layers.values()}
     children[tracker] = tracker_kids
     calls, warnings = sync_plan(
-        issues, children, layers, states, tracker, config, exempt, other_slices)
+        issues, children, layers, states, tracker, config, exempt, other_slices,
+        repo=repo,
+        parent_lookup=lambda parent_repo, parent_num: tracker_p3.read_issue(
+            gh, parent_repo, parent_num))
     number_of = {i["id"]: i["number"] for kids in [issues, *children.values()] for i in kids}
     for call in calls:
         moved = call[2].get("sub_issue_id")
