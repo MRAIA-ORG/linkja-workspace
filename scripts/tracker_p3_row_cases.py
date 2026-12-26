@@ -284,3 +284,49 @@ def test_250_indented_bullets_after_paragraphs_and_quoted_lazy_lines():
 
     code, out = kept("text\n    see #10")
     assert code == 0 and "holds no P3 work" in out, (code, out)
+
+
+# --- Issue #255: non-1 ordered items after paragraphs and spaced dividers ---
+
+def test_255_non_one_ordered_items_after_paragraphs_stay_uncut():
+    for body, row, extra in (
+        ("text\n2. #10", "2. #10", ()),
+        ("text\n  2. #10", "  2. #10", ()),
+        ("text\n2) #10", "2) #10", ()),
+        ("text\n0. #10", "0. #10", ()),
+        ("- a\n  \t2. #10\n    - #3", "  \t2. #10", ()),
+        ("- text\n  2. #10", "  2. #10", ()),
+        ("> text\n> 2. #10", "> 2. #10", ()),
+        ("1234567890. #10", "1234567890. #10", ()),
+        ("- #10\n1234567890. #3", "- #10", ()),
+        ("| #3 |\n2. #14", "2. #14", (14,)),
+        ("- #10\n  2. #14", "  2. #14", (14,)),
+    ):
+        code, out = kept(body, *extra)
+        assert code == 1 and f"Edit it by hand: {row}" in out, (body, code, out)
+        if body == "- #10\n  2. #14":
+            assert "Edit it by hand: - #10" in out, (body, code, out)
+
+    hub = nested_tree("text\n2. #10\n\n- #10", 10)
+    code, out = run(hub, "--p3", "--apply")
+    assert code == 1 and hub.issues[("o/r", 1)]["body"] == "text\n2. #10\n", (code, out)
+    assert "P3 read-back: 1 unlinked" in out and "Edit it by hand: 2. #10" in out, out
+
+    for body, want, p3s in (
+        ("text\n1. #10", "text", (10,)),
+        ("text\n  1. #10", "text", (10,)),
+        ("text\n01. #10", "text", (10,)),
+        ("2. #10", "", (10,)),
+        ("text\n\n2. #10", "text\n", (10,)),
+        ("1. a\n2. #10", "1. a", (10,)),
+        ("- text\n2. #10", "- text", (10,)),
+        ("> text\n2. #10", "> text", (10,)),
+        ("> text\n  2. #10", "> text", (10,)),
+        ("- a\n\n  \t2. #10\n    - #3", "- a\n\n    - #3", (10,)),
+        ("| #15 |\n2. #14", "", (14, 15)),
+        ("- #10\n- - -", "- - -", (10,)),
+        ("- #10\n* * *", "* * *", (10,)),
+    ):
+        hub = nested_tree(body, *p3s)
+        code, out = run(hub, "--p3", "--apply")
+        assert code == 0 and hub.issues[("o/r", 1)]["body"] == want, (body, code, out)

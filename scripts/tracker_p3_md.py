@@ -305,6 +305,8 @@ def body_structure(lines):
                 kinds[i] = "indented"
             prev_para = prev_para and not opened_new
         else:
+            if not opened_new and not thematic and ITEM.match(rest):
+                kinds[i] = "para"
             prev_para = not thematic and not HEADING.match(rest)
     return kinds, fenced
 
@@ -315,8 +317,8 @@ def one_line_entry(lines, index, table=None):
     following = lines[index + 1] if index + 1 < len(lines) else ""
     table = body_structure(lines)[0] if table is None else table
     kind = table.get(index)
-    if kind in ("header", "hand", "html", "indented"):
-        return False  # headers, quoted/indented tables, indented rows, and HTML blocks stay uncut
+    if kind in ("header", "hand", "html", "indented", "para"):
+        return False  # headers, quoted/indented tables, indented/para rows, and HTML blocks stay uncut
     if kind == "data":
         return True
     if line.lstrip().startswith("|"):
@@ -327,7 +329,8 @@ def one_line_entry(lines, index, table=None):
     later = next((x for x in lines[index + 1:] if x.strip()), "")
     if indent_cols(later) > indent:
         return False  # a continuation or a child item
-    return (not following.strip() or bool(ITEM.match(following) or HEADING.match(following))
+    return (not following.strip()
+            or bool((ITEM.match(following) and table.get(index + 1) != "para") or HEADING.match(following))
             or following.lstrip().startswith("|") or table.get(index + 1) == "header")
 
 
