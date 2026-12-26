@@ -108,11 +108,11 @@ def sync_plan(issues, children, layers, layer_states, tracker, config,
     def parent_block(item, target):
         url = item.get("parent_issue_url") or ""
         if not url:
-            return ""
+            return False, ""
         ref = parent_key(item)
         if not ref:
-            return (f"#{item['number']} skipped: could not read parent {url} "
-                    f"(not moved to #{target}).")
+            return True, (f"#{item['number']} skipped: could not read parent {url} "
+                          f"(not moved to #{target}).")
         parent_repo, parent_num = ref
         key = (parent_repo.lower(), parent_num)
         if key not in parent_cache:
@@ -121,11 +121,13 @@ def sync_plan(issues, children, layers, layer_states, tracker, config,
         name = (f"#{parent_num}" if not repo or parent_repo.lower() == repo.lower()
                 else f"{parent_repo}#{parent_num}")
         if parent is None:
-            return (f"#{item['number']} skipped: could not read parent {name} "
-                    f"(not moved to #{target}).")
+            return True, (f"#{item['number']} skipped: could not read parent {name} "
+                          f"(not moved to #{target}).")
         if tracker_p3.is_p3(parent):
-            return f"#{item['number']} kept under P3 parent {name} (not moved to #{target})."
-        return ""
+            msg = (f"#{item['number']} kept under P3 parent {name} (not moved to #{target})."
+                   if item["state"] == "open" else "")
+            return True, msg
+        return False, ""
 
     for item in issues:
         number = item["number"]
@@ -149,9 +151,10 @@ def sync_plan(issues, children, layers, layer_states, tracker, config,
             warnings.append(f"#{number} skipped: #{tracker} has no layer for {slices[0]}.")
         elif parent_of.get(number) != layers[slices[0]]:
             target = layers[slices[0]]
-            blocked = "" if number in parent_of else parent_block(item, target)
+            blocked, warn = (False, "") if number in parent_of else parent_block(item, target)
             if blocked:
-                warnings.append(blocked)
+                if warn:
+                    warnings.append(warn)
             else:
                 move(item, target)
 

@@ -181,6 +181,53 @@ def test_pin_depth_two_child_under_non_p3_middle_parent_moves_to_layer():
     assert hub.kids(4) == [7] and hub.kids(7) == [] and hub.kids(2) == [3, 5], hub.subs
 
 
+def test_closed_child_under_p3_parent_stays_put_silently():
+    hub = closed_work_tree()
+    hub.issues[("o/r", 2)]["state"] = "closed"
+    hub.add(4, "P3")
+    hub.add(5, "slice:core", parent=4, state="closed")
+    code, out = run(hub, "--sync", "--apply")
+    assert code == 0 and hub.writes == [], (code, out, hub.writes)
+    assert "kept under P3 parent" not in out and "#5" not in out, out
+    assert hub.kids(4) == [5] and hub.kids(2) == [3], hub.subs
+    assert_layer(hub, "closed", "1 of 1 closed", "\n")
+
+    hub.add(6, "slice:core", parent=4, state="open")
+    code, out = run(hub, "--sync", "--apply")
+    assert code == 0 and hub.writes == [], (code, out, hub.writes)
+    assert "#6 kept under P3 parent #4 (not moved to #2)." in out, out
+    assert "#5 kept under P3 parent" not in out, out
+    assert hub.kids(4) == [5, 6] and hub.kids(2) == [3], hub.subs
+    assert_layer(hub, "closed", "1 of 1 closed", "\n")
+
+
+def test_malformed_parent_issue_url_skips_with_warning():
+    lookups = []
+    bad_url = "https://example.invalid/not-an-issue"
+    issues = [
+        {"number": 5, "id": 9005, "state": "open", "title": "C1", "labels": ["slice:core"],
+         "parent_issue_url": bad_url},
+    ]
+    calls, warnings = tracker_plan.sync_plan(
+        issues, {1: [], 2: []}, {"slice:core": 2}, {2: "open"}, 1,
+        {"slice:core": "Layer: Core"}, repo="o/r",
+        parent_lookup=lambda r, n: lookups.append((r, n)))
+    assert calls == [] and lookups == [], (calls, lookups)
+    assert warnings == [f"#5 skipped: could not read parent {bad_url} (not moved to #2)."], warnings
+
+
+def test_missing_parent_lookup_skips_uncached_parent_with_warning():
+    issues = [
+        {"number": 5, "id": 9005, "state": "open", "title": "C1", "labels": ["slice:core"],
+         "parent_issue_url": "https://api.github.com/repos/o/r/issues/8"},
+    ]
+    calls, warnings = tracker_plan.sync_plan(
+        issues, {1: [], 2: []}, {"slice:core": 2}, {2: "open"}, 1,
+        {"slice:core": "Layer: Core"}, repo="o/r", parent_lookup=None)
+    assert calls == [], calls
+    assert warnings == ["#5 skipped: could not read parent #8 (not moved to #2)."], warnings
+
+
 def main():
     failed = []
     for name, test in list(globals().items()):
