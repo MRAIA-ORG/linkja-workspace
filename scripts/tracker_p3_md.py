@@ -173,7 +173,7 @@ def body_structure(lines):
     kinds, fenced = {}, set()
     containers = []
     fence, fence_containers = "", []
-    in_indented_code, indented_containers = False, []
+    in_indented_code, indented_containers, indented_hand = False, [], False
     html_end, html_containers = None, []
     in_table, table_containers, table_hand, prev_header = False, [], False, None
     prev_para = False
@@ -181,10 +181,13 @@ def body_structure(lines):
         if in_indented_code:
             kept, rest = match_containers(line, indented_containers)
             if len(kept) == len(indented_containers) and (not rest.strip() or indent_cols(rest) >= 4):
-                fenced.add(i)
+                if indented_hand:
+                    kinds[i] = "hand"
+                else:
+                    fenced.add(i)
                 in_table, prev_para, prev_header = False, False, None
                 continue
-            in_indented_code = False
+            in_indented_code, indented_hand = False, False
         if fence:
             kept, rest = match_containers(line, fence_containers)
             if len(kept) == len(fence_containers):
@@ -253,12 +256,17 @@ def body_structure(lines):
                 continue
         opening = FENCE.match(rest) if not lazy else None
         if opening:
+            after_para = prev_para
             in_table, prev_para, prev_header = False, False, None
             if col < 4:
                 fence, fence_containers = opening[1] or opening[2], list(containers)
+                fenced.add(i)
             else:
-                in_indented_code, indented_containers = True, list(containers)
-            fenced.add(i)
+                in_indented_code, indented_containers, indented_hand = True, list(containers), after_para
+                if indented_hand:
+                    kinds[i] = "hand"
+                else:
+                    fenced.add(i)
             continue
         has_quote = any(k == "quote" for k, _, _ in containers)
         table_key = [(k, w) for k, w, _ in containers]
@@ -320,11 +328,13 @@ def one_line_entry(lines, index, table=None):
 
 def cuttable_subset(lines, candidates):
     """Return the indices in candidates that become one-line entries as cuts peel off."""
-    cut, pending = set(), set(candidates)
+    first = body_structure(lines)[0] if candidates else {}
+    cut = set()
+    pending = {i for i in candidates if first.get(i) not in ("html", "hand")}
     while pending:
         kept = [i for i in range(len(lines)) if i not in cut]
         view = [lines[i] for i in kept]
-        table = body_structure(view)[0]
+        table = first if not cut else body_structure(view)[0]
         added = {i for pos, i in enumerate(kept)
                  if i in pending and one_line_entry(view, pos, table)}
         if not added:
