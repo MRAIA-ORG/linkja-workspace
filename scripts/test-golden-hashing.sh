@@ -30,6 +30,8 @@ work=$(mktemp -d)
 trap '[ ! -f "$work/warnings" ] || cat "$work/warnings"; rm -rf "$work"' EXIT
 
 fail() { echo "FAIL: $*"; exit 1; }
+# shellcheck source=scripts/golden-maven.sh
+. "$here/golden-maven.sh"
 
 # A copy of each program, so the build output and the test secret never land in a clone.
 for repo in linkja-crypto linkja-hashing linkja-matching; do
@@ -74,8 +76,8 @@ cmp -s "$secret" "$work/linkja-crypto/src/include/linkja_secret.h" ||
 (cd "$work/linkja-crypto" && make linkjacrypto > /dev/null)
 lib="$work/linkja-crypto/target"
 
-(cd "$work/linkja-hashing" && mvn -B -q package -DskipTests)
-(cd "$work/linkja-matching" && mvn -B -q package -DskipTests)
+mvn_package "$work/linkja-hashing"
+mvn_package "$work/linkja-matching"
 
 # linkja-matching reads the hash files from data/input under --directory, and
 # the private key from --directory itself.
