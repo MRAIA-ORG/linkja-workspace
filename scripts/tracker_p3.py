@@ -90,8 +90,8 @@ def unquote(line):
     return match[0].count(">"), inner[1:] if inner.startswith(" ") else inner
 
 
-def is_code_indent(line):
-    """True when line starts with a tab or 4+ spaces (indented code block)."""
+def is_indented(line):
+    """True when line starts with a tab or 4+ spaces."""
     return line.startswith("\t") or len(line) - len(line.lstrip(" ")) >= 4
 
 
@@ -106,7 +106,7 @@ def body_structure(lines):
     """Return (table_kinds, fenced_indices), honoring quoted fences and tables."""
     kinds, fenced = {}, set()
     fence, fence_depth = "", 0
-    in_table, table_depth = False, 0
+    in_table, table_depth, table_hand = False, 0, False
     for i, line in enumerate(lines):
         depth, inner = unquote(line)
         text = inner.strip()
@@ -119,7 +119,7 @@ def body_structure(lines):
                 continue
             fence = ""  # blockquote ended, closing its fence
         opening = FENCE.match(inner)
-        if opening and not is_code_indent(inner):
+        if opening:
             fence, fence_depth, in_table = opening[1] or opening[2], depth, False
             fenced.add(i)
             continue
@@ -128,19 +128,20 @@ def body_structure(lines):
                     and not ITEM.match(inner)
                     and ("|" in inner or not DELIMITER.match(inner))):
                 if "|" in inner:
-                    kinds[i] = "quoted" if depth else "data"
+                    kinds[i] = "hand" if table_hand or is_indented(inner) else "data"
                 continue
             in_table = False
-        if i + 1 < len(lines) and "|" in inner and not is_code_indent(inner):
+        if i + 1 < len(lines) and "|" in inner:
             next_depth, next_inner = unquote(lines[i + 1])
             if (next_depth == depth and not HEADING.match(inner) and not ITEM.match(inner)
                     and not DELIMITER.match(inner) and is_table_delimiter(inner, next_inner)):
-                kinds[i] = "quoted" if depth else "header"
+                kinds[i] = "hand" if depth or is_indented(inner) else "header"
                 continue
-        if i > 0 and kinds.get(i - 1) in ("header", "quoted") and DELIMITER.match(inner):
+        if i > 0 and kinds.get(i - 1) in ("header", "hand") and DELIMITER.match(inner):
             prev_depth, prev_inner = unquote(lines[i - 1])
             if prev_depth == depth and is_table_delimiter(prev_inner, inner):
                 in_table, table_depth = True, depth
+                table_hand = kinds[i - 1] == "hand"
     return kinds, fenced
 
 
@@ -150,8 +151,8 @@ def one_line_entry(lines, index, table=None):
     following = lines[index + 1] if index + 1 < len(lines) else ""
     table = body_structure(lines)[0] if table is None else table
     kind = table.get(index)
-    if kind in ("header", "quoted"):
-        return False  # cutting a header breaks the table; quoted rows stay for hand edit
+    if kind in ("header", "hand"):
+        return False  # headers, quoted tables, and indented tables stay for hand edit
     if kind == "data":
         return True
     if line.lstrip().startswith("|"):
@@ -195,7 +196,7 @@ def only_names(line, titles):
 
 def is_row(line, kind):
     """True for a table line, list item, blockquoted row, or line-start ref/link."""
-    if kind in ("header", "data", "quoted") or ROW.match(line):
+    if kind in ("header", "data", "hand") or ROW.match(line):
         return True
     depth, inner = unquote(line)
     if depth and ROW.match(inner):

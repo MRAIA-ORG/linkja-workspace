@@ -76,10 +76,10 @@ def test_n1_duplicate_nested_line_keeps_prose_copy():
 # --- N4 and m2: extra row forms and shorthand refs (failing-first) ---
 
 def test_n4_pipeless_table_header_row_is_flagged_and_not_cut():
-    for body in ("#10 | Issue 10\n--- | ---\n#3 | keep",
-                 "Ticket | #10\n--- | ---\n#3 | keep"):
+    for body, row in (("#10 | Issue 10\n--- | ---\n#3 | keep", "#10 | Issue 10"),
+                      ("Ticket | #10\n--- | ---\n#3 | keep", "Ticket | #10")):
         code, out = kept(body)
-        assert code == 1 and "Edit it by hand:" in out, (body, code, out)
+        assert code == 1 and f"Edit it by hand: {row}" in out, (body, code, out)
 
 
 def test_n4_pipeless_table_data_rows_cut_pure_p3_and_flag_mixed():
@@ -99,14 +99,19 @@ def test_n4_pipeless_table_data_rows_cut_pure_p3_and_flag_mixed():
     code, out = kept("a | b\n--|--\njust text\nother | #10")
     assert code == 1 and "Edit it by hand: other | #10" in out, (code, out)
 
+    nested = "- a\n  - b\n\n    T | W\n    --|--\n    other | #10"
+    code, out = kept(nested)
+    assert code == 1 and "Edit it by hand:     other | #10" in out, (code, out)
+
 
 def test_n4_blockquoted_rows_are_flagged_and_not_cut():
-    for body in ("> - #10", "> | #10 |", ">> - #10",
-                 "> T | W\n> --|--\n> other | #10",
-                 "> Ticket | #10\n> --- | ---\n> #3 | keep",
-                 "> Ticket | What\n> --- | ---\n> #10 | Issue 10"):
+    for body, row in (("> - #10", "> - #10"), ("> | #10 |", "> | #10 |"),
+                      (">> - #10", ">> - #10"),
+                      ("> T | W\n> --|--\n> other | #10", "> other | #10"),
+                      ("> Ticket | #10\n> --- | ---\n> #3 | keep", "> Ticket | #10"),
+                      ("> Ticket | What\n> --- | ---\n> #10 | Issue 10", "> #10 | Issue 10")):
         code, out = kept(body)
-        assert code == 1 and "Edit it by hand: >" in out, (body, code, out)
+        assert code == 1 and f"Edit it by hand: {row}" in out, (body, code, out)
 
 
 def test_m2_line_start_issue_links_are_flagged_and_not_cut():
@@ -140,14 +145,24 @@ def test_m2_gh_shorthand_and_underscore_list_items():
 # --- Pin tests (already working or out of scope on master) ---
 
 def test_pin_p3_parent_with_non_p3_child_or_prose_stays_uncut():
-    for body in ("- #10\n  - #3", "- #10\n  because sites hold old files.",
-                 "| #10 |\n:--", "| #10 |\n:-:", "| #10 |\n---",
-                 "    Ticket | What\n    --- | ---\n    #10 | Issue 10"):
+    for body, row in (("- #10\n  - #3", "- #10"),
+                      ("- #10\n  because sites hold old files.", "- #10"),
+                      ("| #10 |\n:--", "| #10 |"),
+                      ("| #10 |\n:-:", "| #10 |"),
+                      ("| #10 |\n---", "| #10 |"),
+                      ("    Ticket | What\n    --- | ---\n    #10 | Issue 10", "    #10 | Issue 10")):
         code, out = kept(body)
-        assert code == 1 and "Edit it by hand:" in out, (body, code, out)
+        assert code == 1 and f"Edit it by hand: {row}" in out, (body, code, out)
     hub = nested_tree("- #10\n  - #12\n  - #3", 10, 12)
     code, out = run(hub, "--p3", "--apply")
     assert code == 1 and hub.issues[("o/r", 1)]["body"] == "- #10\n  - #3", (code, out)
+
+
+def test_pin_fenced_code_inside_nested_list_is_untouched():
+    for body in ("- a\n  - b\n\n    ```\n    - #10\n    - #3\n    ```",
+                 "- a\n  - b\n\n\t~~~\n\t- #10\n\t| #10 |\n\t~~~"):
+        code, out = kept(body)
+        assert code == 0 and "holds no P3 work" in out, (body, code, out)
 
 
 def test_pin_bold_list_item_is_still_cut():
