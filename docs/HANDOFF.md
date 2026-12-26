@@ -55,6 +55,8 @@ when you stop. Leave this block alone.
 Judgment and reasoning only. No counts, no SHAs, no issue tallies: those rot
 within hours. Derive them with `gh issue list` and the scripts in the repo.
 
+Give each new ticket that is not `P3` one `slice:` label from `.github/tracker-layers.yml`. Tracker `#129` tracks those tickets. A `P3` ticket stays out of `#129`.
+
 ## Traps that cost time
 
 - **The commit safety hook reads the wrong folder.** `git-safety-guard.sh` finds the target repo from the last `cd` or `-C` in the command. It does not expand `~` or shell variables. It uses only the last `-C`. Otherwise it checks the start folder of the session. That folder can be on `master`, so the commit is blocked. Write `git -C /absolute/path commit ...` with a literal path, one repo per command.
