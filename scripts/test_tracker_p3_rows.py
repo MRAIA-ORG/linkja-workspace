@@ -318,6 +318,29 @@ def test_232_r1_consistent_quote_rule_for_indented_quoted_fences():
         assert code == 0 and "holds no P3 work" in out, (body, code, out)
 
 
+# --- Loop 2 round 2 findings on quotes, wrapped/lazy lines, HTML, tabs, markers ---
+
+def test_232_r2_indented_quoted_row_under_list_stays_hand_edit():
+    code, out = kept("1. a\n\n    > - #10")
+    assert code == 1 and "Edit it by hand:     > - #10" in out, (code, out)
+
+
+def test_232_r2_wrapped_html_quote_tab_and_non_list_shapes_stay_unchanged():
+    f = "```"
+    for body in (
+        f"- [ ] a\n      more\nlazy\n\n    {f}\n  - #10\n  - #3\n    {f}",
+        f"- a\n  <details>\n  text\nmore\n  {f}\n- #10\n- #3\n  {f}",
+        f"- a\n  > q\ntext\n\n    {f}\n  - #10\n  - #3\n    {f}",
+        f"- a\n\n  \t{f}\n  - #10\n  - #3\n  \t{f}",
+        f"text\n2. a\n\n   {f}\n- #10\n- #3\n   {f}",
+        f"text\n-\n  {f}\n- #10\n- #3\n  {f}",
+        f"<!--\n- a\n  -->\n\n  {f}\n- #10\n- #3\n  {f}",
+        f"> - a\nlazy\n> {f}\n> - #10\n> {f}",
+    ):
+        code, out = kept(body)
+        assert code == 0 and "holds no P3 work" in out, (body, code, out)
+
+
 failed = []
 for name, test in list(globals().items()):
     if name.startswith("test_"):

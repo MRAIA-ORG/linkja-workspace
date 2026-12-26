@@ -18,18 +18,25 @@ ROW = re.compile(r"\s*(?:\||[-*+]\s|\d+[.)]\s)")
 QUOTE_ONE = re.compile(r" {0,3}>")
 FENCE = re.compile(r"\s*(?:(`{3,})[^`]*|(~{3,}).*)$")  # an opening fence
 ITEM = re.compile(r"(\s*)(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?")  # list marker, checkbox
-LIST_MARKER = re.compile(r"[ \t]*(?:[-*+]|\d+[.)])([ \t]+|$)")
-HEADING = re.compile(r"\s*#{1,6}\s")
+LIST_MARKER = re.compile(r"[ \t]*(?:[-*+]|(\d{1,9})[.)])([ \t]+|$)")
+HEADING = re.compile(r"\s*#{1,6}(?:\s|$)")
 DELIMITER = re.compile(r"\s*\|?[\s:|-]*-[\s:|-]*$")  # under a table header
 THEMATIC = re.compile(r"(?:\*(?:\s*\*){2,}|-(?:\s*-){2,}|_(?:\s*_){2,})$")
 SETEXT = re.compile(r" {0,3}(?:=+|-+)\s*$")
-HTML_BLOCK = re.compile(
-    r" {0,3}<(?:!--|\?|!\[CDATA\[|![A-Za-z]|/?(?:address|article|aside|base|basefont|"
-    r"blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|"
-    r"fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|"
-    r"iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|"
-    r"pre|script|search|section|style|summary|table|tbody|td|textarea|tfoot|th|thead|"
-    r"title|tr|track|ul)(?:[\s>]|/>|$))", re.IGNORECASE
+HTML_RULES = (
+    (re.compile(r" {0,3}<(?:pre|script|style|textarea)(?:[\s>]|$)", re.I),
+     re.compile(r"</(?:pre|script|style|textarea)>", re.I)),
+    (re.compile(r" {0,3}<!--"), re.compile(r"-->")),
+    (re.compile(r" {0,3}<\?"), re.compile(r"\?>")),
+    (re.compile(r" {0,3}<![A-Za-z]"), re.compile(r">")),
+    (re.compile(r" {0,3}<!\[CDATA\["), re.compile(r"\]\]>")),
+    (re.compile(
+        r" {0,3}</?(?:address|article|aside|base|basefont|blockquote|body|caption|"
+        r"center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|"
+        r"figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|"
+        r"li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|"
+        r"script|search|section|style|summary|table|tbody|td|textarea|tfoot|th|thead|"
+        r"title|tr|track|ul)(?:[\s>]|/>|$)", re.I), "blank"),
 )
 STATUS = ("open", "closed", "done", "todo", "p3")
 
@@ -56,13 +63,8 @@ def strip_quote(line):
     match = QUOTE_ONE.match(line)
     if not match:
         return None
-    rest = line[match.end():]
-    if rest.startswith(" "):
-        return rest[1:]
-    if rest.startswith("\t"):
-        col = match.end()
-        return " " * (4 - (col % 4) - 1) + rest[1:]
-    return rest
+    rest = line.expandtabs(4)[match.end():]
+    return rest[1:] if rest.startswith(" ") else rest
 
 
 def unquote(line):
@@ -81,21 +83,14 @@ def indent_cols(line):
 
 def strip_cols(line, count):
     """Strip count leading columns (4-column tab stops), or return None."""
-    col = 0
-    for i, ch in enumerate(line):
-        if col >= count:
-            return " " * (col - count) + line[i:]
-        if ch == " ":
-            col += 1
-        elif ch == "\t":
-            col += 4 - (col % 4)
-        else:
-            return None
-    return " " * (col - count) if col >= count else None
+    expanded = line.expandtabs(4)
+    if len(expanded) - len(expanded.lstrip(" ")) < count:
+        return None
+    return expanded[count:]
 
 
 def match_containers(line, containers):
-    """Match active quote and list containers in order; return (kept, rest)."""
+    """Match active quote and list containers in order. Return (kept, rest)."""
     kept, rest = [], line
     for kind, width, empty in containers:
         if kind == "quote":
@@ -115,6 +110,28 @@ def match_containers(line, containers):
             kept.append((kind, width, False))
             rest = nxt
     return kept, rest
+
+
+def html_block_end(line):
+    """Return closing rule for a CommonMark HTML block start line, or None."""
+    for start_re, end_rule in HTML_RULES:
+        if start_re.match(line):
+            return end_rule
+    return None
+
+
+def list_marker_can_open(rest, interrupting):
+    """Parse a leading list marker, returning (width, tail) or None."""
+    expanded = rest.expandtabs(4)
+    marker = LIST_MARKER.match(expanded)
+    if not marker:
+        return None
+    prefix, end = marker.start(2), marker.end()
+    width = end if 1 <= end - prefix <= 4 else prefix + 1
+    tail = " " * (end - width) + expanded[end:]
+    if interrupting and (not tail.strip() or (marker[1] is not None and int(marker[1]) != 1)):
+        return None  # only non-empty bullets or '1.' can interrupt a paragraph
+    return width, tail
 
 
 def link_start(text):
@@ -149,64 +166,84 @@ def body_structure(lines):
     containers = []
     fence, fence_containers = "", []
     in_indented_code, indented_containers = False, []
+    html_end, html_containers = None, []
     in_table, table_containers, table_hand, prev_header = False, [], False, None
-    prev_para, in_html_comment = False, False
+    prev_para = False
     for i, line in enumerate(lines):
         if in_indented_code:
             kept, rest = match_containers(line, indented_containers)
             if len(kept) == len(indented_containers) and (not rest.strip() or indent_cols(rest) >= 4):
                 fenced.add(i)
-                in_table, prev_para, in_html_comment, prev_header = False, False, False, None
+                in_table, prev_para, prev_header = False, False, None
                 continue
             in_indented_code = False
         if fence:
             kept, rest = match_containers(line, fence_containers)
             if len(kept) == len(fence_containers):
                 fenced.add(i)
-                in_table, prev_para, in_html_comment, prev_header = False, False, False, None
+                in_table, prev_para, prev_header = False, False, None
                 f_text, f_col = rest.strip(), indent_cols(rest)
                 if f_col < 4 and f_text.startswith(fence) and not f_text.strip(fence[0]):
                     fence = ""
                 continue
             fence = ""  # blockquote or list item ended, closing its fence
+        if html_end is not None:
+            kept, rest = match_containers(line, html_containers)
+            if len(kept) == len(html_containers):
+                if html_end == "blank":
+                    if not rest.strip():
+                        html_end, containers = None, kept
+                        in_table, prev_para, prev_header = False, False, None
+                        continue
+                elif html_end.search(rest):
+                    html_end = None
+                in_table, prev_para, prev_header = False, False, None
+                continue
+            html_end = None
         kept, rest = match_containers(line, containers)
         text, col = rest.strip(), indent_cols(rest)
-        if len(kept) < len(containers):
-            in_html_comment = False
         is_block_start = col < 4 and bool(
-            THEMATIC.match(text) or HEADING.match(rest) or LIST_MARKER.match(rest)
-            or FENCE.match(rest) or QUOTE_ONE.match(rest) or HTML_BLOCK.match(rest)
-            or (prev_para and SETEXT.match(rest))
+            THEMATIC.match(text) or HEADING.match(rest) or FENCE.match(rest)
+            or QUOTE_ONE.match(rest) or html_block_end(rest) is not None
+            or list_marker_can_open(rest, False) is not None
         )
-        lazy = (len(kept) < len(containers) and prev_para and bool(text)
-                and all(k == "list" for k, _, _ in containers[len(kept):])
-                and not is_block_start)
+        lazy = len(kept) < len(containers) and prev_para and bool(text) and not is_block_start
+        opened_new = False
         if lazy:
             containers = [(k, w, False) for k, w, _ in containers]
         else:
+            if len(kept) < len(containers):
+                prev_para = False
             containers = kept
             while rest.strip() and indent_cols(rest) < 4:
-                if THEMATIC.match(rest.strip()):
+                if THEMATIC.match(rest.strip()) or (prev_para and SETEXT.match(rest)):
                     break
                 nxt = strip_quote(rest)
                 if nxt is not None:
                     containers.append(("quote", 0, False))
-                    rest = nxt
+                    rest, prev_para, opened_new = nxt, False, True
                     continue
-                marker = LIST_MARKER.match(rest)
-                if not marker:
+                parsed = list_marker_can_open(rest, prev_para)
+                if parsed is None:
                     break
-                prefix = len(rest[:marker.start(1)].expandtabs(4))
-                end = len(rest[:marker.end()].expandtabs(4))
-                width = end if 1 <= end - prefix <= 4 else prefix + 1
-                tail = " " * (end - width) + rest[marker.end():]
+                width, tail = parsed
                 containers.append(("list", width, not tail.strip()))
-                rest = tail
+                rest, prev_para, opened_new = tail, False, True
         text, col = rest.strip(), indent_cols(rest)
         thematic = col < 4 and bool(THEMATIC.match(text))
-        opening = FENCE.match(rest)
+        if not lazy and prev_para and col < 4 and SETEXT.match(rest):
+            in_table, prev_para, prev_header = False, False, None
+            continue
+        if not lazy and col < 4:
+            end_rule = html_block_end(rest)
+            if end_rule is not None:
+                if end_rule == "blank" or not end_rule.search(rest):
+                    html_end, html_containers = end_rule, list(containers)
+                in_table, prev_para, prev_header = False, False, None
+                continue
+        opening = FENCE.match(rest) if not lazy else None
         if opening:
-            in_table, prev_para, in_html_comment, prev_header = False, False, False, None
+            in_table, prev_para, prev_header = False, False, None
             if col < 4:
                 fence, fence_containers = opening[1] or opening[2], list(containers)
             else:
@@ -239,18 +276,12 @@ def body_structure(lines):
             prev_para, prev_header = False, None
             continue
         prev_header = None
-        if in_html_comment:
-            if "-->" in rest:
-                in_html_comment = False
+        if not text:
             prev_para = False
-        elif col < 4 and HTML_BLOCK.match(rest):
-            if rest.lstrip().startswith("<!--") and "-->" not in rest:
-                in_html_comment = True
-            prev_para = False
-        elif prev_para and col < 4 and SETEXT.match(rest):
-            prev_para = False
+        elif col >= 4:
+            prev_para = prev_para and not opened_new
         else:
-            prev_para = bool(text) and col < 4 and not thematic and not HEADING.match(rest)
+            prev_para = not thematic and not HEADING.match(rest)
     return kinds, fenced
 
 
@@ -307,7 +338,7 @@ def is_row(line, kind):
     """True for a table line, list item, blockquoted row, or line-start ref/link."""
     if kind in ("header", "data", "hand") or ROW.match(line):
         return True
-    depth, inner = unquote(line)
+    depth, inner = unquote(line.lstrip())
     if depth and ROW.match(inner):
         return True
     text = inner.strip()
