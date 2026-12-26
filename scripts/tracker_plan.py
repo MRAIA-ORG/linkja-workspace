@@ -194,7 +194,7 @@ def unlabeled(open_issues, tracker, config, exempt):
 
     Skipped: a P3 issue (it belongs to no tracker), an issue with any slice:
     label, the tracker, a layer (by title), and an issue with a label in
-    DEFAULT_EXEMPT or exempt. Case is ignored.
+    tracker_progress.DEFAULT_EXEMPT or exempt. Case is ignored.
     """
     return [f"#{i['number']} has no slice: label ({i['title']})" for i in open_issues
             if i["number"] != tracker and i["title"] not in config.values()

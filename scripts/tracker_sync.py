@@ -55,7 +55,7 @@ The upstream sync test, test_tracker_sync.py, stays in the skill.
 Run it from the repo root, so the default map file path resolves.
 
   python3 scripts/tracker_sync.py --sync --dry-run      # prints every API call, writes nothing
-  python3 scripts/tracker_sync.py --sync                # writes moves, layer states, and body (unless body: none). P3 is dry-run
+  python3 scripts/tracker_sync.py --sync                # writes sync changes (P3 is dry-run)
   python3 scripts/tracker_sync.py --sync --apply        # syncs, and also unlinks P3 work and cuts P3 rows
 
 --p3 does only the P3 check. It needs no map file when --tracker names the top
@@ -63,9 +63,10 @@ issue. It changes nothing without --apply.
 
   python3 scripts/tracker_sync.py --p3 [--tracker N ...] [--apply]
 
-Migration: creates each missing layer issue, adds --label labels to the issues
-you name, then syncs (writes those changes, moves, layer states, and the
-tracker body unless body: none is set, unless --dry-run is set). A layer that
+Migration: makes missing layer issues, adds --label labels, and writes those
+changes, moves, layer states, and the tracker body unless --dry-run is set. A
+map with body: none stops the tracker body rewrite only, while --apply still
+cuts P3 rows. A layer that
 exists, under the tracker or not, is used again, so a rerun after a crash
 creates no duplicate. Make each slice: label first: a new layer takes its
 label's description as its body. Children of the tracker with no slice: label
@@ -77,10 +78,22 @@ are listed, each with the --label flag to give it one.
   python3 scripts/tracker_sync.py --migrate --label ...     # creates layer issues, adds labels, and syncs (P3 dry-run)
   python3 scripts/tracker_sync.py --migrate --apply ...     # migrates, and also unlinks P3 work and cuts P3 rows
 
-Undo: move each child back under the tracker T with the same endpoint, e.g.
-  gh api -X POST repos/OWNER/REPO/issues/T/sub_issues -F sub_issue_id=ID -F replace_parent=true
-where ID is the child's numeric id (gh api repos/OWNER/REPO/issues/N --jq .id).
-Then close the layer issues and retitle them, so the script stops finding them.
+Undo:
+1. Retitle the layer issues first, so the script stops finding them.
+2. Move each child back under tracker T with this endpoint:
+   gh api -X POST repos/OWNER/REPO/issues/T/sub_issues -F sub_issue_id=ID -F replace_parent=true
+   Find the child numeric ID with: gh api repos/OWNER/REPO/issues/N --jq .id
+3. Close the layer issues after the children move.
+4. Remove an added slice: label with:
+   gh issue edit N --remove-label <label>
+5. To undo a tracker body write, read the GitHub issue edit history. Put back
+   the lost text without overwriting later hand edits. For a cut row, do
+   step 6.
+6. To get back a cut body row, first remove the P3 label from each P3 issue
+   that the row names. Then read the edit history of the body that held the
+   row (the job log says `body row in #N`), and add back only the lost line
+   there. Keep later hand edits. An unlinked P3 issue stays unlinked while it
+   has the P3 label.
 """
 import argparse
 import json
@@ -120,8 +133,9 @@ import tracker_progress  # noqa: E402  the progress bars of the body (#379)
 DEFAULT_EXEMPT = tracker_progress.DEFAULT_EXEMPT
 
 
-# The part below talks to GitHub. The test does not cover it: the gh calls,
-# and the order of steps in sync and migrate.
+# The part below talks to GitHub. Offline tests check sync, main, and tested
+# migrate step order through FakeGitHub. Offline tests do not run live gh
+# subprocess calls, layer creation, or label addition.
 
 def gh(*args):
     # utf-8, not the locale's code page: a body that is read and written back must not change
@@ -251,13 +265,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--sync", action="store_true",
-        help="put the whole tracker in order: writes moves, layer states, and the tracker "
-             "body (unless the map file sets body: none) unless --dry-run is set")
+        help="put the tracker in order: writes moves, layer states, and the tracker body "
+             "unless --dry-run is set. A map with body: none stops the tracker body "
+             "rewrite only, while --apply still cuts P3 rows.")
     parser.add_argument(
         "--migrate", action="store_true",
-        help="create missing layer issues, add --label labels to named issues, then sync: "
-             "writes those changes, moves, layer states, and the tracker body (unless the "
-             "map file sets body: none) unless --dry-run is set")
+        help="make missing layer issues, add --label labels to named issues, and write "
+             "those changes, moves, layer states, and the tracker body unless --dry-run "
+             "is set. A map with body: none stops the tracker body rewrite only, while "
+             "--apply still cuts P3 rows.")
     parser.add_argument("--order", action="store_true",
                         help="print the open tickets in start order, and write nothing")
     parser.add_argument("--counts", action="store_true",
