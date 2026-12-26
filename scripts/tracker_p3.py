@@ -15,7 +15,7 @@ row only when it is a pure P3 entry. That means a table data row or a list item
 holding only P3 references, their titles, and status words. Nested P3 list
 items peel off from the inside out in one pass. Any other row naming a P3 issue
 stays uncut and prints for a hand edit. That includes prose, table headers,
-indented table rows, quoted rows, links, emphasis rows, mixed rows, and items
+indented or paragraph-text rows, quoted rows, links, emphasis rows, mixed rows, and items
 with other children. While one is left, the run is not clean and exits 1.
 Fenced code is not read.
 
