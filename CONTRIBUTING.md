@@ -107,6 +107,17 @@ To run it without some match rules, put the rules to keep in `GOLDEN_RULES`, e.g
 
 To change the matching output on purpose, run the same command with `GOLDEN_UPDATE=1` in front. The owner must agree to the change first. The script stops when `GOLDEN_UPDATE=1` comes with `GOLDEN_RULES`, so the expected files always hold every rule.
 
+### Merge order for a planned golden output change
+
+The program PR fails while this repo holds the old expected files. The PR here fails while `develop` makes the old output. Merge in this order:
+
+1. Get the owner's approval and an independent review of the program PR. Check that `linux` passes and each golden failure shows only the planned change.
+2. An admin merges the program PR into `develop` with a bypass (**not run here**): `gh pr merge <number> --squash --admin`.
+3. Immediately switch that program clone to `develop` and run `clone-all.sh`. Run each golden script that failed, with `GOLDEN_UPDATE=1`.
+4. Open a PR here with the new expected files and get it reviewed. Merge it when both golden checks pass.
+
+In a program repo, require golden checks on `develop` only. Never require them on `master`: the jobs skip there, and GitHub counts a skipped check as passed.
+
 ### Install the libraries
 
 linkja-core needs the linkja-crypto jar in your local Maven repository (`~/.m2`). Install linkja-crypto first, then linkja-core:
