@@ -82,3 +82,5 @@ A network that plans to run linkja can estimate its cost per day as the sum of:
 - Yearly costs, divided by 365: aggregator machine and storage, and upkeep of the code (security updates, Java and OpenSSL updates). Yearly costs also include staff time at each site and at the aggregator for each run.
 
 Each input is an estimate that a network replaces with its own figures.
+
+To calculate your figure, use the [worksheet](cost-per-day.md) or the [CSV template](cost-per-day.csv).
