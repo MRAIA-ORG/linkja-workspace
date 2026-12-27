@@ -1,0 +1,15 @@
+section,item_id,label,unit,quantity_input,rate_or_cost_input,formula_rule,result_output,notes
+network_inputs,site_count,Number of sites in the network,sites,,,Copy quantity_input,,Quantity is the site count. Keep the rate or cost empty.
+network_inputs,runs_each_year,Linkage runs each year,runs,,,Copy quantity_input,,Quantity is the runs each year. Keep the rate or cost empty.
+onetime_costs,onetime_steps_1_to_6,Work for roadmap steps 1 to 6,hours,,,Compute quantity_input * rate_or_cost_input,,Total hours and hourly rate. For a flat quote write 1 and the quote.
+onetime_costs,onetime_privacy_review,Privacy review in roadmap step 7,hours_or_reviews,,,Compute quantity_input * rate_or_cost_input,,Hours and hourly rate. For a flat fee write 1 and the fee.
+onetime_costs,onetime_site_setup,Setup at each site,hours_each_site,,,Compute quantity_input * rate_or_cost_input * site_count,,Hours at one site and the network average site rate.
+onetime_costs,onetime_each_day,One-time cost spread across 3 years,currency_each_day,,,Compute (onetime_steps_1_to_6 + onetime_privacy_review + onetime_site_setup) / (3 * 365),,Keep the quantity and the rate or cost empty.
+yearly_fixed_costs,yearly_aggregator_machine,Aggregator machine cost each year,units,,,Compute quantity_input * rate_or_cost_input,,Machine count and yearly cost of one. For one whole plan write 1.
+yearly_fixed_costs,yearly_aggregator_storage,Aggregator storage cost each year,units,,,Compute quantity_input * rate_or_cost_input,,Storage unit count and yearly cost of one. For one whole plan write 1.
+yearly_fixed_costs,yearly_code_upkeep,"Code upkeep each year (security, Java, OpenSSL updates)",hours_each_year,,,Compute quantity_input * rate_or_cost_input,,Upkeep hours each year and hourly rate of upkeep staff.
+yearly_fixed_costs,yearly_fixed_each_day,Yearly fixed cost divided by 365,currency_each_day,,,Compute (yearly_aggregator_machine + yearly_aggregator_storage + yearly_code_upkeep) / 365,,Keep the quantity and the rate or cost empty.
+run_staff_costs,run_site_staff,Staff time at each site for one run,hours_each_site_each_run,,,Compute quantity_input * rate_or_cost_input * site_count,,Hours at one site for one run and the network average site rate.
+run_staff_costs,run_aggregator_staff,Staff time at the aggregator for one run,hours_each_run,,,Compute quantity_input * rate_or_cost_input,,Aggregator staff hours for one run and their hourly rate.
+run_staff_costs,run_staff_each_day,Run staff cost divided by 365,currency_each_day,,,Compute (run_site_staff + run_aggregator_staff) * runs_each_year / 365,,Keep the quantity and the rate or cost empty.
+summary,total_cost_each_day,Total estimated cost for each day,currency_each_day,,,Compute onetime_each_day + yearly_fixed_each_day + run_staff_each_day,,Keep the quantity and the rate or cost empty.
